@@ -6,6 +6,9 @@
 
 A VS Code extension for browsing TrueType (`.ttf`) font files in a read-only custom editor. Double-click a font file to inspect glyphs, metrics, and live text preview without leaving the editor.
 
+[![Visual Studio Marketplace](https://img.shields.io/visual-studio-marketplace/v/winse.ttf-explorer?label=VS%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=winse.ttf-explorer)
+[![Open VSX](https://img.shields.io/open-vsx/v/winse/ttf-explorer?label=Open%20VSX)](https://open-vsx.org/extension/winse/ttf-explorer)
+
 ![UI Preview](images/ui.png)
 
 </div>
@@ -22,6 +25,13 @@ A VS Code extension for browsing TrueType (`.ttf`) font files in a read-only cus
 Parsing is powered by [fonteditor-core](https://github.com/kekee000/fonteditor-core), with UI patterns inspired by [fonteditor](https://github.com/ecomfe/fonteditor).
 
 ## Installation
+
+### From VS Code Marketplace
+
+1. Open VS Code
+2. Go to Extensions (`Ctrl+Shift+X`)
+3. Search for `TTF Explorer`
+4. Click Install
 
 ### From VSIX
 
