@@ -20,6 +20,7 @@ async function build() {
       'react-dom': path.resolve(__dirname, 'node_modules', 'react-dom'),
       '@blueprintjs/core': path.resolve(__dirname, 'node_modules', '@blueprintjs/core'),
       '@blueprintjs/icons': path.resolve(__dirname, 'node_modules', '@blueprintjs/icons'),
+      '@blueprintjs/select': path.resolve(__dirname, 'node_modules', '@blueprintjs/select'),
     };
 
     const extensionConfig = {

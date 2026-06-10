@@ -1,5 +1,5 @@
 import { Button, ButtonGroup, HTMLSelect, Tag } from '@blueprintjs/core';
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import type { FontInfo, GlyphSummary } from '../types/font';
 import { formatUnicode } from '../utils/glyphSvg';
 import { GlyphSvg } from './GlyphSvg';
@@ -29,12 +29,33 @@ export const GlyphGrid: React.FC<GlyphGridProps> = ({
   onPageChange,
 }) => {
   const pageSizeOptions = [50, 100, 200];
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!selectedGlyph) {
+      return;
+    }
+
+    const frame = requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      if (!container) {
+        return;
+      }
+
+      const card = container.querySelector<HTMLElement>(
+        `[data-glyph-index="${selectedGlyph.index}"]`,
+      );
+      card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [selectedGlyph?.index, page, glyphs]);
 
   return (
     <section className="fe-panel glyph-grid-panel">
       <PanelHeader icon="grid-view" title="Glyph List" badge={glyphCount} />
 
-      <div className="glyph-grid-scroll">
+      <div className="glyph-grid-scroll" ref={scrollRef}>
         <div className="glyph-grid">
           {glyphs.map((glyph) => {
             const selected = selectedGlyph?.index === glyph.index;
@@ -42,6 +63,7 @@ export const GlyphGrid: React.FC<GlyphGridProps> = ({
               <button
                 key={glyph.index}
                 type="button"
+                data-glyph-index={glyph.index}
                 className={`glyph-card ${selected ? 'glyph-card-selected' : ''}`}
                 onClick={() => onSelect(glyph)}
               >

@@ -31,6 +31,9 @@ const FontViewerApp: React.FC = () => {
     setSelectedGlyph,
     loadPage,
     findGlyphByUnicode,
+    findGlyphByIndex,
+    searchGlyphs,
+    glyphSearchResults,
   } = useFontViewer();
 
   const detailRef = useRef<HTMLElement>(null);
@@ -82,11 +85,7 @@ const FontViewerApp: React.FC = () => {
           className="font-viewer-left"
           style={detailHeight ? { height: detailHeight } : undefined}
         >
-          {loading ? (
-            <div className="font-viewer-page-loading">
-              <Spinner size={24} />
-            </div>
-          ) : (
+          <div className="glyph-grid-host">
             <GlyphGrid
               info={info}
               glyphs={glyphs}
@@ -98,7 +97,12 @@ const FontViewerApp: React.FC = () => {
               onSelect={setSelectedGlyph}
               onPageChange={loadPage}
             />
-          )}
+            {loading && (
+              <div className="font-viewer-page-loading font-viewer-page-loading--overlay">
+                <Spinner size={24} />
+              </div>
+            )}
+          </div>
         </div>
         <div className="font-viewer-right">
           <GlyphDetail ref={detailRef} info={info} glyph={selectedGlyph} />
@@ -108,8 +112,11 @@ const FontViewerApp: React.FC = () => {
       <TextPreview
         fontBase64={fontBase64}
         fontFamily={info.fontFamily}
-        selectedUnicode={selectedGlyph?.unicode[0]}
+        selectedGlyph={selectedGlyph}
+        glyphSearchResults={glyphSearchResults}
+        onSearchGlyphs={searchGlyphs}
         onUnicodeLookup={findGlyphByUnicode}
+        onGlyphIndexLookup={findGlyphByIndex}
       />
     </div>
   );

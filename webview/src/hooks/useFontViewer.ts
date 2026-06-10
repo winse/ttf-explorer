@@ -15,6 +15,9 @@ export interface UseFontViewerReturn {
   setSelectedGlyph: (glyph: GlyphSummary | null) => void;
   loadPage: (page: number) => void;
   findGlyphByUnicode: (codePoint: number) => void;
+  findGlyphByIndex: (index: number) => void;
+  searchGlyphs: (query: string) => void;
+  glyphSearchResults: GlyphSummary[];
 }
 
 export function useFontViewer(): UseFontViewerReturn {
@@ -28,6 +31,7 @@ export function useFontViewer(): UseFontViewerReturn {
   const [totalPages, setTotalPages] = useState(1);
   const [glyphs, setGlyphs] = useState<GlyphSummary[]>([]);
   const [selectedGlyph, setSelectedGlyph] = useState<GlyphSummary | null>(null);
+  const [glyphSearchResults, setGlyphSearchResults] = useState<GlyphSummary[]>([]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -77,6 +81,10 @@ export function useFontViewer(): UseFontViewerReturn {
           setLoading(false);
           break;
 
+        case 'glyphSearchResults':
+          setGlyphSearchResults(message.glyphs ?? []);
+          break;
+
         case 'error':
           setError(message.message);
           setLoading(false);
@@ -104,6 +112,16 @@ export function useFontViewer(): UseFontViewerReturn {
     window.vscode?.postMessage({ type: 'findGlyphByUnicode', codePoint });
   }, []);
 
+  const findGlyphByIndex = useCallback((index: number) => {
+    setLoading(true);
+    setError(null);
+    window.vscode?.postMessage({ type: 'findGlyphByIndex', index });
+  }, []);
+
+  const searchGlyphs = useCallback((query: string) => {
+    window.vscode?.postMessage({ type: 'searchGlyphs', query });
+  }, []);
+
   return {
     loading,
     error,
@@ -118,5 +136,8 @@ export function useFontViewer(): UseFontViewerReturn {
     setSelectedGlyph,
     loadPage,
     findGlyphByUnicode,
+    findGlyphByIndex,
+    searchGlyphs,
+    glyphSearchResults,
   };
 }

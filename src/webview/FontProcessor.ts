@@ -62,30 +62,104 @@ export class FontProcessor {
     codePoint: number,
     pageSize: number,
   ): Promise<{ glyph: GlyphSummary; page: number; pageSize: number; totalPages: number; glyphs: GlyphSummary[] } | null> {
+    return this.findGlyphByIndex(filePath, await this.resolveGlyphIndexByUnicode(filePath, codePoint), pageSize);
+  }
+
+  public async findGlyphByIndex(
+    filePath: string,
+    index: number,
+    pageSize: number,
+  ): Promise<{ glyph: GlyphSummary; page: number; pageSize: number; totalPages: number; glyphs: GlyphSummary[] } | null> {
     const parsed = await this.loadParsedFont(filePath);
     const glyfList: any[] = parsed.ttfObject.glyf ?? [];
     const glyphCount = glyfList.length;
 
-    let foundIndex = -1;
-    for (let i = 0; i < glyfList.length; i += 1) {
-      const unicode: number[] = glyfList[i]?.unicode ?? [];
-      if (unicode.includes(codePoint)) {
-        foundIndex = i;
-        break;
-      }
-    }
-
-    if (foundIndex < 0) {
+    if (index < 0 || index >= glyphCount) {
       return null;
     }
 
-    const page = Math.floor(foundIndex / pageSize);
+    const page = Math.floor(index / pageSize);
     const totalPages = Math.max(1, Math.ceil(glyphCount / pageSize));
     const glyphs = this.buildGlyphPage(parsed.ttfObject, page, pageSize);
-    const glyph = glyphs.find((g) => g.index === foundIndex)
-      ?? this.buildGlyphSummary(parsed.ttfObject, foundIndex);
+    const glyph = glyphs.find((g) => g.index === index)
+      ?? this.buildGlyphSummary(parsed.ttfObject, index);
 
     return { glyph, page, pageSize, totalPages, glyphs };
+  }
+
+  public async searchGlyphs(
+    filePath: string,
+    query: string,
+    limit = 20,
+  ): Promise<GlyphSummary[]> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return [];
+    }
+
+    const parsed = await this.loadParsedFont(filePath);
+    const glyfList: any[] = parsed.ttfObject.glyf ?? [];
+    const queryLower = trimmed.toLowerCase();
+    const codePoint = this.parseUnicodeQuery(trimmed);
+    const hexFragment = trimmed.replace(/^U\+/i, '').replace(/^0x/i, '').toUpperCase();
+    const indexQuery = /^#?(\d+)$/.test(trimmed) ? parseInt(trimmed.replace(/^#/, ''), 10) : null;
+    const results: GlyphSummary[] = [];
+
+    for (let i = 0; i < glyfList.length && results.length < limit; i += 1) {
+      const glyf = glyfList[i];
+      const name = glyf.name ?? `.notdef${i}`;
+      const unicode: number[] = Array.isArray(glyf.unicode) ? glyf.unicode : [];
+
+      let match = false;
+      if (indexQuery !== null && i === indexQuery) {
+        match = true;
+      } else if (codePoint !== null && unicode.includes(codePoint)) {
+        match = true;
+      } else if (name.toLowerCase().includes(queryLower)) {
+        match = true;
+      } else if (hexFragment && unicode.some((u) => u.toString(16).toUpperCase().includes(hexFragment))) {
+        match = true;
+      }
+
+      if (match) {
+        results.push(this.buildGlyphSummary(parsed.ttfObject, i));
+      }
+    }
+
+    return results;
+  }
+
+  private async resolveGlyphIndexByUnicode(filePath: string, codePoint: number): Promise<number> {
+    const parsed = await this.loadParsedFont(filePath);
+    const glyfList: any[] = parsed.ttfObject.glyf ?? [];
+
+    for (let i = 0; i < glyfList.length; i += 1) {
+      const unicode: number[] = glyfList[i]?.unicode ?? [];
+      if (unicode.includes(codePoint)) {
+        return i;
+      }
+    }
+
+    return -1;
+  }
+
+  private parseUnicodeQuery(input: string): number | null {
+    const trimmed = input.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const normalized = trimmed.replace(/^U\+/i, '').replace(/^0x/i, '');
+    if (!/^[0-9a-fA-F]{1,6}$/.test(normalized)) {
+      return null;
+    }
+
+    const codePoint = parseInt(normalized, 16);
+    if (Number.isNaN(codePoint) || codePoint < 0 || codePoint > 0x10FFFF) {
+      return null;
+    }
+
+    return codePoint;
   }
 
   private buildGlyphSummary(ttfObject: Record<string, any>, index: number): GlyphSummary {

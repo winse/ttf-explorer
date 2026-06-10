@@ -4,7 +4,7 @@
   "displayName": "TTF Explorer",
   "description": "Read-only TTF font viewer with glyph grid, glyph details, and text preview. Double-click to open .ttf files directly.",
   "icon": "images/logo.png",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "engines": {
     "vscode": "^1.78.0"
   },
@@ -72,6 +72,7 @@
   "dependencies": {
     "@blueprintjs/core": "^6.1.0",
     "@blueprintjs/icons": "^6.1.0",
+    "@blueprintjs/select": "^6.3.0",
     "fonteditor-core": "^2.4.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

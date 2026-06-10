@@ -15,6 +15,12 @@ export class MessageHandler {
       case 'findGlyphByUnicode':
         this.handleFindGlyphByUnicode(message as { codePoint?: number }, context);
         break;
+      case 'findGlyphByIndex':
+        this.handleFindGlyphByIndex(message as { index?: number }, context);
+        break;
+      case 'searchGlyphs':
+        this.handleSearchGlyphs(message as { query?: string }, context);
+        break;
       case 'copyToClipboard':
         this.copyToClipboard(String(message.data ?? ''), context);
         break;
@@ -108,6 +114,62 @@ export class MessageHandler {
       });
     } catch (error: unknown) {
       const errMessage = error instanceof Error ? error.message : 'Failed to find glyph';
+      context.panel.webview.postMessage({ type: 'error', message: errMessage });
+    }
+  }
+
+  private async handleFindGlyphByIndex(
+    message: { index?: number },
+    context: MessageHandlerContext,
+  ): Promise<void> {
+    if (!context.filePath || typeof message.index !== 'number') {
+      return;
+    }
+
+    try {
+      const config = vscode.workspace.getConfiguration('ttf-explorer');
+      const pageSize = config.get<number>('glyphPageSize', 100);
+      const result = await context.fontProcessor.findGlyphByIndex(
+        context.filePath,
+        message.index,
+        pageSize,
+      );
+
+      if (!result) {
+        context.panel.webview.postMessage({
+          type: 'glyphNotFound',
+          index: message.index,
+        });
+        return;
+      }
+
+      context.panel.webview.postMessage({
+        type: 'glyphFound',
+        ...result,
+      });
+    } catch (error: unknown) {
+      const errMessage = error instanceof Error ? error.message : 'Failed to find glyph';
+      context.panel.webview.postMessage({ type: 'error', message: errMessage });
+    }
+  }
+
+  private async handleSearchGlyphs(
+    message: { query?: string },
+    context: MessageHandlerContext,
+  ): Promise<void> {
+    if (!context.filePath || typeof message.query !== 'string') {
+      return;
+    }
+
+    try {
+      const glyphs = await context.fontProcessor.searchGlyphs(context.filePath, message.query);
+      context.panel.webview.postMessage({
+        type: 'glyphSearchResults',
+        query: message.query,
+        glyphs,
+      });
+    } catch (error: unknown) {
+      const errMessage = error instanceof Error ? error.message : 'Failed to search glyphs';
       context.panel.webview.postMessage({ type: 'error', message: errMessage });
     }
   }
