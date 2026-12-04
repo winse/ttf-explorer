@@ -1,11 +1,6 @@
 import React from 'react';
-import { useIsDarkTheme } from '../hooks/useTheme';
+import { ThemedShell } from '@winse/data-viewer/shell';
 
-export interface ThemedFontViewerProps {
-  children: React.ReactNode;
-}
-
-export const ThemedFontViewer: React.FC<ThemedFontViewerProps> = ({ children }) => {
-  const isDark = useIsDarkTheme();
-  return <div className={`font-viewer-root ${isDark ? 'bp6-dark' : ''}`}>{children}</div>;
-};
+export const ThemedFontViewer: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <ThemedShell>{children}</ThemedShell>
+);
