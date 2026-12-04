@@ -1,10 +1,10 @@
 {
   "name": "ttf-explorer",
   "publisher": "winse",
-  "displayName": "TTF Explorer",
-  "description": "Read-only TTF font viewer with glyph grid, glyph details, and text preview. Double-click to open .ttf files directly.",
+  "displayName": "Font Explorer (TTF / OTF / WOFF / WOFF2)",
+  "description": "Inspect TTF, OTF, WOFF, WOFF2, and TTC fonts in VS Code with virtualized CJK glyph grid, Unicode blocks, Bezier metrics inspector, waterfall & variable font preview, and OpenType tables.",
   "icon": "images/logo.png",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "engines": {
     "vscode": "^1.78.0"
   },
@@ -43,6 +43,18 @@
         "selector": [
           {
             "filenamePattern": "*.ttf"
+          },
+          {
+            "filenamePattern": "*.otf"
+          },
+          {
+            "filenamePattern": "*.woff"
+          },
+          {
+            "filenamePattern": "*.woff2"
+          },
+          {
+            "filenamePattern": "*.ttc"
           }
         ]
       }
@@ -61,13 +73,14 @@
     }
   },
   "scripts": {
-    "clean": "if exist dist rmdir /s /q dist & if exist *.vsix del /q *.vsix",
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});for(const f of fs.readdirSync('.'))if(f.endsWith('.vsix'))fs.rmSync(f);\"",
     "compile": "npm run check-types && node esbuild.config.js",
     "compile:prod": "npm run check-types && node esbuild.config.js --production",
     "check-types": "tsc --noEmit",
     "watch": "node esbuild.config.js --watch",
     "package": "vsce package",
-    "pkg": "npm run clean && npm run compile:prod && npm run package"
+    "pkg": "npm run clean && npm run compile:prod && npm run package",
+    "test:unit": "vitest run"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.1.0",
@@ -75,7 +88,8 @@
     "@blueprintjs/select": "^6.3.0",
     "fonteditor-core": "^2.4.1",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "@winse/data-viewer": "github:winse/data-viewer#feat/v1-optimization"
   },
   "devDependencies": {
     "@types/node": "16.x",
@@ -86,7 +100,8 @@
     "esbuild": "^0.27.0",
     "esbuild-sass-plugin": "^3.6.0",
     "sass": "^1.97.3",
-    "typescript": "^5.0.4"
+    "typescript": "^5.0.4",
+    "vitest": "^1.6.1"
   },
   "license": "MIT",
   "author": "winse",

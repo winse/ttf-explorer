@@ -15,7 +15,10 @@ const sharedConfig = {
 
 async function build() {
   try {
+    const dataViewerDir = process.env.DATA_VIEWER_PATH || path.resolve(__dirname, 'node_modules', '@winse', 'data-viewer');
     const reactAlias = {
+      '@winse/data-viewer/shell': path.join(dataViewerDir, 'dist', 'shell.js'),
+      '@winse/data-viewer/styles': path.join(dataViewerDir, 'src', 'styles', 'index.scss'),
       react: path.resolve(__dirname, 'node_modules', 'react'),
       'react-dom': path.resolve(__dirname, 'node_modules', 'react-dom'),
       '@blueprintjs/core': path.resolve(__dirname, 'node_modules', '@blueprintjs/core'),
