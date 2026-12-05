@@ -100,6 +100,11 @@ const FontStudioApp: React.FC = () => {
   const history = useHistoryStack<FontStudioSnapshot>(DEFAULT_SNAPSHOT, 50, 400);
   const snapRef = useRef(history.state);
   snapRef.current = history.state;
+  const [searchDraft, setSearchDraft] = useState(history.state.searchQuery);
+
+  useEffect(() => {
+    setSearchDraft(history.state.searchQuery);
+  }, [history.state.searchQuery]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -393,12 +398,11 @@ const FontStudioApp: React.FC = () => {
     );
   };
 
-  const handleSearchQueryChange = (nextQuery: string) => {
-    searchGlyphs(nextQuery);
+  const commitSearchQuery = (nextQuery: string) => {
+    if (nextQuery === snapRef.current.searchQuery) return;
     history.pushState(
       { ...snapRef.current, searchQuery: nextQuery },
       nextQuery.trim() ? `Search "${nextQuery}"` : 'Clear search',
-      'glyph-search',
     );
   };
 
@@ -604,25 +608,40 @@ const FontStudioApp: React.FC = () => {
                 />
               </div>
 
-              <div className="fe-sidebar-search" data-history-managed="true">
+              <div className="fe-sidebar-search">
                 <InputGroup
                   small
                   leftIcon="search"
                   placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
-                  value={history.state.searchQuery}
-                  onChange={(e) => handleSearchQueryChange(e.target.value)}
+                  value={searchDraft}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setSearchDraft(v);
+                    searchGlyphs(v);
+                  }}
+                  onBlur={() => commitSearchQuery(searchDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      commitSearchQuery(searchDraft);
+                      (e.currentTarget as HTMLElement).blur();
+                    } else if (e.key === 'Escape') {
+                      const prev = snapRef.current.searchQuery;
+                      setSearchDraft(prev);
+                      if (prev.trim()) searchGlyphs(prev);
+                      else clearSearch();
+                      (e.currentTarget as HTMLElement).blur();
+                    }
+                  }}
                   rightElement={
-                    history.state.searchQuery ? (
+                    searchDraft ? (
                       <Button
                         minimal
                         small
                         icon="cross"
                         onClick={() => {
+                          setSearchDraft('');
                           clearSearch();
-                          history.pushState(
-                            { ...snapRef.current, searchQuery: '' },
-                            'Clear search',
-                          );
+                          commitSearchQuery('');
                         }}
                       />
                     ) : undefined

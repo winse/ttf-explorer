@@ -40,10 +40,17 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
   onAxisRelease,
 }) => {
   const [localText, setLocalText] = useState(WATERFALL_PRESETS.en);
+  const [draftText, setDraftText] = useState(controlledText ?? WATERFALL_PRESETS.en);
   const [localFeatures, setLocalFeatures] = useState<Record<string, boolean>>(DEFAULT_OT_FEATURES);
   const [draftAxes, setDraftAxes] = useState<Record<string, number>>(() =>
     Object.fromEntries(variableAxes.map((a) => [a.tag, a.defaultValue])),
   );
+
+  useEffect(() => {
+    if (controlledText !== undefined) {
+      setDraftText(controlledText);
+    }
+  }, [controlledText]);
 
   useEffect(() => {
     if (controlledAxes) {
@@ -51,12 +58,17 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
     }
   }, [controlledAxes]);
 
-  const text = controlledText ?? localText;
+  const committedText = controlledText ?? localText;
+  const text = draftText;
   const features = controlledFeatures ?? localFeatures;
 
-  const updateText = (next: string, label = 'Edit sample text', coalesceKey?: string) => {
-    if (onTextChange) onTextChange(next, label, coalesceKey);
-    else setLocalText(next);
+  const commitText = (next: string, label = 'Edit sample text') => {
+    setDraftText(next);
+    if (onTextChange) {
+      if (next !== committedText) onTextChange(next, label);
+    } else {
+      setLocalText(next);
+    }
   };
 
   const toggleFeature = (f: string, checked: boolean) => {
@@ -77,13 +89,13 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
     <Card style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <ButtonGroup minimal>
-          <Button small onClick={() => updateText(WATERFALL_PRESETS.en, 'Preset: English Pangram')}>
+          <Button small onClick={() => commitText(WATERFALL_PRESETS.en, 'Preset: English Pangram')}>
             English Pangram
           </Button>
-          <Button small onClick={() => updateText(WATERFALL_PRESETS.zh, 'Preset: 中文排印样张')}>
+          <Button small onClick={() => commitText(WATERFALL_PRESETS.zh, 'Preset: 中文排印样张')}>
             中文排印样张
           </Button>
-          <Button small onClick={() => updateText(WATERFALL_PRESETS.code, 'Preset: Coding Ligatures')}>
+          <Button small onClick={() => commitText(WATERFALL_PRESETS.code, 'Preset: Coding Ligatures')}>
             Coding Ligatures
           </Button>
         </ButtonGroup>
@@ -120,9 +132,19 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
       )}
 
       <textarea
-        data-history-managed="true"
-        value={text}
-        onChange={(e) => updateText(e.target.value, 'Edit sample text', 'waterfall-text')}
+        value={draftText}
+        onChange={(e) => setDraftText(e.target.value)}
+        onBlur={() => commitText(draftText, 'Edit sample text')}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            commitText(draftText, 'Edit sample text');
+            e.currentTarget.blur();
+          } else if (e.key === 'Escape') {
+            setDraftText(committedText);
+            e.currentTarget.blur();
+          }
+        }}
         rows={2}
         style={{ width: '100%', padding: 8, fontSize: 13 }}
       />
