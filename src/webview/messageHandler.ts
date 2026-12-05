@@ -7,76 +7,72 @@ export class MessageHandler {
 
     switch (type) {
       case 'getFontData':
-        this.handleGetFontData(context);
+        this.handleGetFontData(message as { faceIndex?: number; pageSize?: number }, context);
         break;
       case 'getGlyphPage':
-        this.handleGetGlyphPage(message as { page?: number }, context);
+        this.handleGetGlyphPage(
+          message as { page?: number; pageSize?: number; blockId?: string; faceIndex?: number },
+          context,
+        );
         break;
       case 'findGlyphByUnicode':
-        this.handleFindGlyphByUnicode(message as { codePoint?: number }, context);
+        this.handleFindGlyphByUnicode(message as { codePoint?: number; faceIndex?: number }, context);
         break;
       case 'findGlyphByIndex':
-        this.handleFindGlyphByIndex(message as { index?: number }, context);
+        this.handleFindGlyphByIndex(message as { index?: number; faceIndex?: number }, context);
         break;
       case 'searchGlyphs':
-        this.handleSearchGlyphs(message as { query?: string }, context);
+        this.handleSearchGlyphs(message as { query?: string; faceIndex?: number }, context);
         break;
       case 'copyToClipboard':
         this.copyToClipboard(String(message.data ?? ''), context);
         break;
+      case 'showNotification':
+        vscode.window.showInformationMessage(String(message.message ?? ''));
+        break;
       default:
-        console.log('[MessageHandler] Unknown message type:', type);
+        break;
     }
   }
 
-  private async handleGetFontData(context: MessageHandlerContext): Promise<void> {
+  private async handleGetFontData(
+    message: { faceIndex?: number; pageSize?: number },
+    context: MessageHandlerContext,
+  ): Promise<void> {
     if (!context.filePath) {
       context.panel.webview.postMessage({
         type: 'error',
-        message: 'No file path available. Please open a TTF file first.',
+        message: 'No file path available. Please open a font file first.',
       });
       return;
     }
 
     try {
-      context.panel.webview.postMessage({
-        type: 'loading',
-        message: 'Reading font file...',
-      });
-
+      context.panel.webview.postMessage({ type: 'loading', message: 'Reading font file…' });
       const config = vscode.workspace.getConfiguration('ttf-explorer');
-      const pageSize = config.get<number>('glyphPageSize', 100);
-      const payload = await context.fontProcessor.processFile(context.filePath, 0, pageSize);
-
-      context.panel.webview.postMessage({
-        type: 'fontData',
-        ...payload,
-      });
+      const pageSize = message.pageSize ?? config.get<number>('glyphPageSize', 120);
+      const faceIndex = typeof message.faceIndex === 'number' ? message.faceIndex : 0;
+      const payload = await context.fontProcessor.processFile(context.filePath, 0, pageSize, 'all', faceIndex);
+      context.panel.webview.postMessage({ type: 'fontData', ...payload });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to load font file';
-      console.error('[MessageHandler] handleGetFontData error', { filePath: context.filePath, error });
-      context.panel.webview.postMessage({ type: 'error', message });
+      const errMsg = error instanceof Error ? error.message : 'Failed to load font file';
+      context.panel.webview.postMessage({ type: 'error', message: errMsg });
     }
   }
 
   private async handleGetGlyphPage(
-    message: { page?: number },
+    message: { page?: number; pageSize?: number; blockId?: string; faceIndex?: number },
     context: MessageHandlerContext,
   ): Promise<void> {
-    if (!context.filePath) {
-      return;
-    }
-
+    if (!context.filePath) return;
     try {
       const config = vscode.workspace.getConfiguration('ttf-explorer');
-      const pageSize = config.get<number>('glyphPageSize', 100);
+      const pageSize = message.pageSize ?? config.get<number>('glyphPageSize', 120);
       const page = typeof message.page === 'number' ? message.page : 0;
-      const payload = await context.fontProcessor.getGlyphPage(context.filePath, page, pageSize);
-
-      context.panel.webview.postMessage({
-        type: 'glyphPage',
-        ...payload,
-      });
+      const blockId = typeof message.blockId === 'string' ? message.blockId : 'all';
+      const faceIndex = typeof message.faceIndex === 'number' ? message.faceIndex : 0;
+      const payload = await context.fontProcessor.getGlyphPage(context.filePath, page, pageSize, blockId, faceIndex);
+      context.panel.webview.postMessage({ type: 'glyphPage', ...payload });
     } catch (error: unknown) {
       const errMessage = error instanceof Error ? error.message : 'Failed to load glyph page';
       context.panel.webview.postMessage({ type: 'error', message: errMessage });
@@ -84,103 +80,82 @@ export class MessageHandler {
   }
 
   private async handleFindGlyphByUnicode(
-    message: { codePoint?: number },
+    message: { codePoint?: number; faceIndex?: number },
     context: MessageHandlerContext,
   ): Promise<void> {
-    if (!context.filePath || typeof message.codePoint !== 'number') {
-      return;
-    }
-
+    if (!context.filePath || typeof message.codePoint !== 'number') return;
     try {
       const config = vscode.workspace.getConfiguration('ttf-explorer');
-      const pageSize = config.get<number>('glyphPageSize', 100);
+      const pageSize = config.get<number>('glyphPageSize', 120);
       const result = await context.fontProcessor.findGlyphByUnicode(
         context.filePath,
         message.codePoint,
         pageSize,
+        message.faceIndex ?? 0,
       );
-
       if (!result) {
-        context.panel.webview.postMessage({
-          type: 'glyphNotFound',
-          codePoint: message.codePoint,
-        });
+        context.panel.webview.postMessage({ type: 'glyphNotFound', codePoint: message.codePoint });
         return;
       }
-
-      context.panel.webview.postMessage({
-        type: 'glyphFound',
-        ...result,
-      });
+      context.panel.webview.postMessage({ type: 'glyphFound', ...result });
     } catch (error: unknown) {
-      const errMessage = error instanceof Error ? error.message : 'Failed to find glyph';
-      context.panel.webview.postMessage({ type: 'error', message: errMessage });
+      context.panel.webview.postMessage({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Failed to find glyph',
+      });
     }
   }
 
   private async handleFindGlyphByIndex(
-    message: { index?: number },
+    message: { index?: number; faceIndex?: number },
     context: MessageHandlerContext,
   ): Promise<void> {
-    if (!context.filePath || typeof message.index !== 'number') {
-      return;
-    }
-
+    if (!context.filePath || typeof message.index !== 'number') return;
     try {
       const config = vscode.workspace.getConfiguration('ttf-explorer');
-      const pageSize = config.get<number>('glyphPageSize', 100);
+      const pageSize = config.get<number>('glyphPageSize', 120);
       const result = await context.fontProcessor.findGlyphByIndex(
         context.filePath,
         message.index,
         pageSize,
+        message.faceIndex ?? 0,
       );
-
       if (!result) {
-        context.panel.webview.postMessage({
-          type: 'glyphNotFound',
-          index: message.index,
-        });
+        context.panel.webview.postMessage({ type: 'glyphNotFound', index: message.index });
         return;
       }
-
-      context.panel.webview.postMessage({
-        type: 'glyphFound',
-        ...result,
-      });
+      context.panel.webview.postMessage({ type: 'glyphFound', ...result });
     } catch (error: unknown) {
-      const errMessage = error instanceof Error ? error.message : 'Failed to find glyph';
-      context.panel.webview.postMessage({ type: 'error', message: errMessage });
+      context.panel.webview.postMessage({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Failed to find glyph',
+      });
     }
   }
 
   private async handleSearchGlyphs(
-    message: { query?: string },
+    message: { query?: string; faceIndex?: number },
     context: MessageHandlerContext,
   ): Promise<void> {
-    if (!context.filePath || typeof message.query !== 'string') {
-      return;
-    }
-
+    if (!context.filePath) return;
     try {
-      const glyphs = await context.fontProcessor.searchGlyphs(context.filePath, message.query);
-      context.panel.webview.postMessage({
-        type: 'glyphSearchResults',
-        query: message.query,
-        glyphs,
-      });
+      const results = await context.fontProcessor.searchGlyphs(
+        context.filePath,
+        String(message.query ?? ''),
+        80,
+        message.faceIndex ?? 0,
+      );
+      context.panel.webview.postMessage({ type: 'glyphSearchResults', query: message.query ?? '', results });
     } catch (error: unknown) {
-      const errMessage = error instanceof Error ? error.message : 'Failed to search glyphs';
-      context.panel.webview.postMessage({ type: 'error', message: errMessage });
+      context.panel.webview.postMessage({
+        type: 'error',
+        message: error instanceof Error ? error.message : 'Failed to search glyphs',
+      });
     }
   }
 
-  private async copyToClipboard(data: string, context: MessageHandlerContext): Promise<void> {
-    try {
-      await vscode.env.clipboard.writeText(data);
-      context.panel.webview.postMessage({ type: 'copyComplete', message: 'Copied to clipboard' });
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Copy failed';
-      context.panel.webview.postMessage({ type: 'copyError', message });
-    }
+  private async copyToClipboard(text: string, _context: MessageHandlerContext): Promise<void> {
+    await vscode.env.clipboard.writeText(text);
+    vscode.window.showInformationMessage('Copied to clipboard');
   }
 }

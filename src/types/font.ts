@@ -1,39 +1,34 @@
 import * as vscode from 'vscode';
+import type {
+  ContourPoint,
+  EnhancedFontInfo,
+  EnhancedGlyphSummary,
+  OpenTypeTableRecord,
+  SupportedFontFormat,
+  UnicodeBlockStat,
+  VariableFontAxis,
+} from '../core/FontEngine';
 
-export interface GlyphSummary {
-  index: number;
-  name: string;
-  unicode: number[];
-  svgPath: string;
-  advanceWidth: number;
-  bounds: {
-    xMin: number;
-    yMin: number;
-    xMax: number;
-    yMax: number;
-  };
-  compound: boolean;
-}
+export type {
+  ContourPoint,
+  OpenTypeTableRecord,
+  SupportedFontFormat,
+  UnicodeBlockStat,
+  VariableFontAxis,
+};
 
-export interface FontInfo {
-  fontFamily: string;
-  fontSubFamily: string;
-  fullName: string;
-  version: string;
-  unitsPerEm: number;
-  glyphCount: number;
-  ascent: number;
-  descent: number;
-  fileName: string;
-}
+export type GlyphSummary = EnhancedGlyphSummary;
+export type FontInfo = EnhancedFontInfo;
 
 export interface FontDataPayload {
   info: FontInfo;
   fontBase64: string;
   glyphCount: number;
+  totalGlyphs: number;
   page: number;
   pageSize: number;
   totalPages: number;
+  blockId: string;
   glyphs: GlyphSummary[];
 }
 
