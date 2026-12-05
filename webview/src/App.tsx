@@ -6,14 +6,12 @@ import {
   NonIdealState,
   Spinner,
 } from '@blueprintjs/core';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FontTablesPanel } from './components/FontTablesPanel';
 import { GlyphInspector } from './components/GlyphInspector';
 import { ThemedFontViewer } from './components/ThemedFontViewer';
 import { WaterfallPreview } from './components/WaterfallPreview';
 import { useFontViewer } from './hooks/useFontViewer';
-
-type StudioTab = 'glyphs' | 'waterfall' | 'tables';
 
 function formatBytes(bytes?: number): string {
   if (!bytes) return '—';
@@ -46,11 +44,68 @@ const FontStudioApp: React.FC = () => {
     clearSearch,
   } = useFontViewer();
 
-  const [tab, setTab] = useState<StudioTab>('glyphs');
   const [query, setQuery] = useState('');
   const [locale, setLocale] = useState<'zh' | 'en'>(() =>
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
+
+  // Collapsible & resizable panels state
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [rightWidth, setRightWidth] = useState(340);
+  const [bottomOpen, setBottomOpen] = useState(true);
+  const [bottomHeight, setBottomHeight] = useState(210);
+
+  // Collapsible sections inside Right Panel
+  const [inspectorExpanded, setInspectorExpanded] = useState(true);
+  const [infoExpanded, setInfoExpanded] = useState(false);
+  const [tablesExpanded, setTablesExpanded] = useState(false);
+
+  // Dragging refs for smooth resizing
+  const draggingRightRef = useRef(false);
+  const draggingBottomRef = useRef(false);
+  const centerColRef = useRef<HTMLDivElement>(null);
+
+  const onMouseMove = useCallback((e: MouseEvent) => {
+    if (draggingRightRef.current) {
+      const next = Math.max(240, Math.min(620, window.innerWidth - e.clientX));
+      setRightWidth(next);
+    } else if (draggingBottomRef.current && centerColRef.current) {
+      const rect = centerColRef.current.getBoundingClientRect();
+      const next = Math.max(110, Math.min(rect.height - 140, rect.bottom - e.clientY));
+      setBottomHeight(next);
+    }
+  }, []);
+
+  const onMouseUp = useCallback(() => {
+    if (draggingRightRef.current || draggingBottomRef.current) {
+      draggingRightRef.current = false;
+      draggingBottomRef.current = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    }
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [onMouseMove, onMouseUp]);
+
+  const startResizeRight = () => {
+    draggingRightRef.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
+
+  const startResizeBottom = () => {
+    draggingBottomRef.current = true;
+    document.body.style.cursor = 'row-resize';
+    document.body.style.userSelect = 'none';
+  };
 
   // Register @font-face in document for live Waterfall preview
   const previewFamily = 'FontExplorerLivePreview';
@@ -108,7 +163,7 @@ const FontStudioApp: React.FC = () => {
 
   return (
     <div className="fe-shell">
-      {/* Full-width 38px Studio Top Bar (matching Parquet Explorer v1.0) */}
+      {/* Full-width 38px Studio Top Bar (no page tabs; panel toggles only) */}
       <header className="fe-topbar">
         <div className="fe-topbar-left">
           <Icon icon="font" size={14} className="fe-topbar-icon" />
@@ -131,31 +186,37 @@ const FontStudioApp: React.FC = () => {
         </div>
 
         <div className="fe-topbar-right">
-          <div className="fe-segmented">
-            <button
-              type="button"
-              className={`fe-seg-btn ${tab === 'glyphs' ? 'is-active' : ''}`}
-              onClick={() => setTab('glyphs')}
+          <div className="fe-panel-toggles">
+            <Button
+              small
+              minimal
+              active={leftOpen}
+              icon="panel-table"
+              onClick={() => setLeftOpen((v) => !v)}
+              title={locale === 'zh' ? '切换左侧分区栏' : 'Toggle Unicode Blocks sidebar'}
             >
-              <Icon icon="grid-view" size={12} />
-              <span>{locale === 'zh' ? '字形' : 'Glyphs'}</span>
-            </button>
-            <button
-              type="button"
-              className={`fe-seg-btn ${tab === 'waterfall' ? 'is-active' : ''}`}
-              onClick={() => setTab('waterfall')}
+              {locale === 'zh' ? '分区' : 'Blocks'}
+            </Button>
+            <Button
+              small
+              minimal
+              active={bottomOpen}
+              icon="align-left"
+              onClick={() => setBottomOpen((v) => !v)}
+              title={locale === 'zh' ? '切换底部瀑布流预览' : 'Toggle Waterfall bottom panel'}
             >
-              <Icon icon="align-left" size={12} />
-              <span>{locale === 'zh' ? '瀑布流预览' : 'Waterfall'}</span>
-            </button>
-            <button
-              type="button"
-              className={`fe-seg-btn ${tab === 'tables' ? 'is-active' : ''}`}
-              onClick={() => setTab('tables')}
+              {locale === 'zh' ? '瀑布流' : 'Waterfall'}
+            </Button>
+            <Button
+              small
+              minimal
+              active={rightOpen}
+              icon="panel-stats"
+              onClick={() => setRightOpen((v) => !v)}
+              title={locale === 'zh' ? '切换右侧检视与表信息面板' : 'Toggle Inspector & Tables right panel'}
             >
-              <Icon icon="th-list" size={12} />
-              <span>{locale === 'zh' ? '表与元信息' : 'Tables & Info'}</span>
-            </button>
+              {locale === 'zh' ? '详情与表' : 'Inspector & Info'}
+            </Button>
           </div>
           <Button
             small
@@ -168,168 +229,254 @@ const FontStudioApp: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Studio Body */}
+      {/* Main Single-Canvas Studio Body */}
       <div className="fe-body">
-        {tab === 'glyphs' && (
-          <div className="fe-glyphs-workspace">
-            {/* Left Sidebar: Search + Unicode Blocks */}
-            <aside className="fe-sidebar">
-              <div className="fe-sidebar-search">
-                <InputGroup
-                  small
-                  leftIcon="search"
-                  placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
-                  value={query}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setQuery(v);
-                    searchGlyphs(v);
-                  }}
-                  rightElement={
-                    query ? (
-                      <Button
-                        minimal
-                        small
-                        icon="cross"
-                        onClick={() => {
-                          setQuery('');
-                          clearSearch();
-                        }}
-                      />
-                    ) : undefined
-                  }
-                />
-              </div>
+        {/* Left Sidebar: Search + Unicode Blocks */}
+        {leftOpen && (
+          <aside className="fe-sidebar">
+            <div className="fe-sidebar-search">
+              <InputGroup
+                small
+                leftIcon="search"
+                placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
+                value={query}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setQuery(v);
+                  searchGlyphs(v);
+                }}
+                rightElement={
+                  query ? (
+                    <Button
+                      minimal
+                      small
+                      icon="cross"
+                      onClick={() => {
+                        setQuery('');
+                        clearSearch();
+                      }}
+                    />
+                  ) : undefined
+                }
+              />
+            </div>
 
-              <div className="fe-block-list">
+            <div className="fe-block-list">
+              <button
+                type="button"
+                className={`fe-block-item ${blockId === 'all' && !glyphSearchResults ? 'is-active' : ''}`}
+                onClick={() => {
+                  setQuery('');
+                  selectBlock('all');
+                }}
+              >
+                <span className="fe-block-name">{locale === 'zh' ? '全部字形' : 'All Glyphs'}</span>
+                <span className="fe-block-count">{glyphCount}</span>
+              </button>
+              {(info.unicodeBlocks ?? []).map((blk) => (
                 <button
+                  key={blk.id}
                   type="button"
-                  className={`fe-block-item ${blockId === 'all' && !glyphSearchResults ? 'is-active' : ''}`}
+                  className={`fe-block-item ${blockId === blk.id && !glyphSearchResults ? 'is-active' : ''}`}
                   onClick={() => {
                     setQuery('');
-                    selectBlock('all');
+                    selectBlock(blk.id);
                   }}
                 >
-                  <span className="fe-block-name">{locale === 'zh' ? '全部字形' : 'All Glyphs'}</span>
-                  <span className="fe-block-count">{glyphCount}</span>
+                  <span className="fe-block-name" title={blk.name}>{blk.name}</span>
+                  <span className="fe-block-count">{blk.count}</span>
                 </button>
-                {(info.unicodeBlocks ?? []).map((blk) => (
-                  <button
-                    key={blk.id}
-                    type="button"
-                    className={`fe-block-item ${blockId === blk.id && !glyphSearchResults ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setQuery('');
-                      selectBlock(blk.id);
-                    }}
-                  >
-                    <span className="fe-block-name" title={blk.name}>{blk.name}</span>
-                    <span className="fe-block-count">{blk.count}</span>
-                  </button>
-                ))}
-              </div>
-            </aside>
-
-            {/* Center: Full-Width Responsive Glyph Grid + Compact Pagination */}
-            <main className="fe-grid-pane">
-              <div className="fe-grid-scroll">
-                <div className="fe-glyph-grid">
-                  {displayedGlyphs.map((g) => {
-                    const cp = g.unicode[0];
-                    const codeLabel = cp !== undefined ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : `#${g.index}`;
-                    const isSelected = selectedGlyph?.index === g.index;
-                    const vbW = Math.max(upm, g.advanceWidth || upm);
-                    const vbH = Math.max(1, ascent - descent);
-                    return (
-                      <button
-                        key={g.index}
-                        type="button"
-                        className={`fe-glyph-card ${isSelected ? 'is-selected' : ''}`}
-                        onClick={() => setSelectedGlyph(g)}
-                        title={`${g.name} (${codeLabel})`}
-                      >
-                        <div className="fe-glyph-thumb">
-                          <svg viewBox={`0 0 ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet">
-                            <g transform={`translate(0, ${ascent}) scale(1, -1)`}>
-                              <path d={g.svgPath} fill="currentColor" />
-                            </g>
-                          </svg>
-                        </div>
-                        <div className="fe-glyph-meta">
-                          <span className="fe-glyph-code">{codeLabel}</span>
-                          <span className="fe-glyph-name">{g.name}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {glyphSearchResults === null && (
-                <footer className="fe-pagination">
-                  <div className="fe-pagination-left">
-                    <span>{locale === 'zh' ? '每页' : 'Page Size'}</span>
-                    <HTMLSelect
-                      minimal
-                      value={pageSize}
-                      options={[60, 120, 240, 400].map((n) => ({ label: String(n), value: n }))}
-                      onChange={(e) => loadPage(0, Number(e.currentTarget.value))}
-                    />
-                  </div>
-                  <div className="fe-pagination-center">
-                    <Button minimal small icon="double-chevron-left" disabled={page <= 0} onClick={() => loadPage(0)} />
-                    <Button minimal small icon="chevron-left" disabled={page <= 0} onClick={() => loadPage(page - 1)} />
-                    <span className="fe-page-num">
-                      <strong>{page + 1}</strong> / {totalPages}
-                    </span>
-                    <Button minimal small icon="chevron-right" disabled={page + 1 >= totalPages} onClick={() => loadPage(page + 1)} />
-                    <Button minimal small icon="double-chevron-right" disabled={page + 1 >= totalPages} onClick={() => loadPage(totalPages - 1)} />
-                  </div>
-                  <div className="fe-pagination-right">
-                    {totalGlyphs.toLocaleString()} {locale === 'zh' ? '个字形' : 'glyphs'}
-                  </div>
-                </footer>
-              )}
-            </main>
-
-            {/* Right: Interactive Glyph Inspector */}
-            <GlyphInspector glyph={selectedGlyph} info={info} onCopy={handleCopy} locale={locale} />
-          </div>
+              ))}
+            </div>
+          </aside>
         )}
 
-        {tab === 'waterfall' && (
-          <div className="fe-tab-scroll">
-            <WaterfallPreview
-              fontFamilyCss={`'${previewFamily}', sans-serif`}
-              variableAxes={info.variableAxes}
-            />
-          </div>
-        )}
-
-        {tab === 'tables' && (
-          <div className="fe-tab-scroll fe-tables-layout">
-            <div className="fe-info-card">
-              <h4>{locale === 'zh' ? '字体元信息' : 'Font Information'}</h4>
-              <div className="fe-kv-grid">
-                <div className="fe-kv-row"><span>Family</span><code>{info.fontFamily}</code></div>
-                <div className="fe-kv-row"><span>SubFamily</span><code>{info.fontSubFamily}</code></div>
-                <div className="fe-kv-row"><span>Full Name</span><code>{info.fullName}</code></div>
-                <div className="fe-kv-row"><span>Version</span><code>{info.version || '—'}</code></div>
-                <div className="fe-kv-row"><span>File</span><code>{info.fileName} ({formatBytes(info.fileSizeBytes)})</code></div>
-                <div className="fe-kv-row"><span>UPM / Asc / Desc</span><code>{upm} / {ascent} / {descent}</code></div>
-                <div className="fe-kv-row"><span>Cap / x-Height</span><code>{info.capHeight ?? '—'} / {info.xHeight ?? '—'}</code></div>
-                {info.copyright && <div className="fe-kv-row"><span>Copyright</span><span>{info.copyright}</span></div>}
-                {info.license && <div className="fe-kv-row"><span>License</span><span>{info.license}</span></div>}
+        {/* Center Column: Glyph Grid (top) + Resizable & Collapsible Waterfall Drawer (bottom) */}
+        <div ref={centerColRef} className="fe-center-col">
+          <main className="fe-grid-pane">
+            <div className="fe-grid-scroll">
+              <div className="fe-glyph-grid">
+                {displayedGlyphs.map((g) => {
+                  const cp = g.unicode[0];
+                  const codeLabel = cp !== undefined ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : `#${g.index}`;
+                  const isSelected = selectedGlyph?.index === g.index;
+                  const vbW = Math.max(upm, g.advanceWidth || upm);
+                  const vbH = Math.max(1, ascent - descent);
+                  return (
+                    <button
+                      key={g.index}
+                      type="button"
+                      className={`fe-glyph-card ${isSelected ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedGlyph(g)}
+                      title={`${g.name} (${codeLabel})`}
+                    >
+                      <div className="fe-glyph-thumb">
+                        <svg viewBox={`0 0 ${vbW} ${vbH}`} preserveAspectRatio="xMidYMid meet">
+                          <g transform={`translate(0, ${ascent}) scale(1, -1)`}>
+                            <path d={g.svgPath} fill="currentColor" />
+                          </g>
+                        </svg>
+                      </div>
+                      <div className="fe-glyph-meta">
+                        <span className="fe-glyph-code">{codeLabel}</span>
+                        <span className="fe-glyph-name">{g.name}</span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-            <FontTablesPanel
-              fontFamily={info.fontFamily}
-              fileName={info.fileName}
-              format={info.format || 'ttf'}
-              tables={info.tables ?? []}
-              onCopy={handleCopy}
+
+            {glyphSearchResults === null && (
+              <footer className="fe-pagination">
+                <div className="fe-pagination-left">
+                  <span>{locale === 'zh' ? '每页' : 'Rows'}</span>
+                  <HTMLSelect
+                    minimal
+                    value={pageSize}
+                    options={[60, 120, 240, 400].map((n) => ({ label: String(n), value: n }))}
+                    onChange={(e) => loadPage(0, Number(e.currentTarget.value))}
+                  />
+                </div>
+                <div className="fe-pagination-center">
+                  <Button minimal small icon="double-chevron-left" disabled={page <= 0} onClick={() => loadPage(0)} />
+                  <Button minimal small icon="chevron-left" disabled={page <= 0} onClick={() => loadPage(page - 1)} />
+                  <span className="fe-page-num">
+                    <strong>{page + 1}</strong> / {totalPages}
+                  </span>
+                  <Button minimal small icon="chevron-right" disabled={page + 1 >= totalPages} onClick={() => loadPage(page + 1)} />
+                  <Button minimal small icon="double-chevron-right" disabled={page + 1 >= totalPages} onClick={() => loadPage(totalPages - 1)} />
+                </div>
+                <div className="fe-pagination-right">
+                  {totalGlyphs.toLocaleString()} {locale === 'zh' ? '个字形' : 'glyphs'}
+                </div>
+              </footer>
+            )}
+          </main>
+
+          {/* Bottom Resizable & Collapsible Waterfall Drawer */}
+          {bottomOpen && (
+            <>
+              <div
+                className="fe-resizer-h"
+                role="separator"
+                aria-orientation="horizontal"
+                onMouseDown={startResizeBottom}
+              />
+              <section className="fe-bottom-drawer" style={{ height: bottomHeight }}>
+                <div className="fe-drawer-header">
+                  <div className="fe-drawer-title">
+                    <Icon icon="align-left" size={12} />
+                    <span>{locale === 'zh' ? '瀑布流与 OpenType 预览' : 'Waterfall & OpenType Preview'}</span>
+                  </div>
+                  <Button
+                    small
+                    minimal
+                    icon="chevron-down"
+                    onClick={() => setBottomOpen(false)}
+                    title={locale === 'zh' ? '折叠面板' : 'Collapse panel'}
+                  />
+                </div>
+                <div className="fe-drawer-body">
+                  <WaterfallPreview
+                    fontFamilyCss={`'${previewFamily}', sans-serif`}
+                    variableAxes={info.variableAxes}
+                  />
+                </div>
+              </section>
+            </>
+          )}
+        </div>
+
+        {/* Right Resizable & Collapsible Dock: Glyph Inspector + Font Info + OpenType Tables */}
+        {rightOpen && (
+          <>
+            <div
+              className="fe-resizer-v"
+              role="separator"
+              aria-orientation="vertical"
+              onMouseDown={startResizeRight}
             />
-          </div>
+            <aside className="fe-right-dock" style={{ width: rightWidth }}>
+              {/* Collapsible Section 1: Glyph Inspector */}
+              <div className="fe-accordion">
+                <button
+                  type="button"
+                  className="fe-accordion-header"
+                  onClick={() => setInspectorExpanded((v) => !v)}
+                >
+                  <span className="fe-accordion-title">
+                    <Icon icon={inspectorExpanded ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <span>{locale === 'zh' ? '字形详情检视' : 'Glyph Inspector'}</span>
+                  </span>
+                  {selectedGlyph && (
+                    <span className="fe-pill">#{selectedGlyph.index}</span>
+                  )}
+                </button>
+                {inspectorExpanded && (
+                  <div className="fe-accordion-body">
+                    <GlyphInspector glyph={selectedGlyph} info={info} onCopy={handleCopy} locale={locale} />
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Section 2: Font Information */}
+              <div className="fe-accordion">
+                <button
+                  type="button"
+                  className="fe-accordion-header"
+                  onClick={() => setInfoExpanded((v) => !v)}
+                >
+                  <span className="fe-accordion-title">
+                    <Icon icon={infoExpanded ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <span>{locale === 'zh' ? '字体元信息' : 'Font Info'}</span>
+                  </span>
+                  <span className="fe-pill">{(info.format || 'ttf').toUpperCase()}</span>
+                </button>
+                {infoExpanded && (
+                  <div className="fe-accordion-body fe-accordion-pad">
+                    <div className="fe-kv-grid">
+                      <div className="fe-kv-row"><span>Family</span><code>{info.fontFamily}</code></div>
+                      <div className="fe-kv-row"><span>SubFamily</span><code>{info.fontSubFamily}</code></div>
+                      <div className="fe-kv-row"><span>Full Name</span><code>{info.fullName}</code></div>
+                      <div className="fe-kv-row"><span>Version</span><code>{info.version || '—'}</code></div>
+                      <div className="fe-kv-row"><span>File</span><code>{info.fileName} ({formatBytes(info.fileSizeBytes)})</code></div>
+                      <div className="fe-kv-row"><span>UPM / Asc / Desc</span><code>{upm} / {ascent} / {descent}</code></div>
+                      <div className="fe-kv-row"><span>Cap / x-Height</span><code>{info.capHeight ?? '—'} / {info.xHeight ?? '—'}</code></div>
+                      {info.copyright && <div className="fe-kv-row"><span>Copyright</span><span>{info.copyright}</span></div>}
+                      {info.license && <div className="fe-kv-row"><span>License</span><span>{info.license}</span></div>}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Section 3: OpenType Tables & @font-face */}
+              <div className="fe-accordion">
+                <button
+                  type="button"
+                  className="fe-accordion-header"
+                  onClick={() => setTablesExpanded((v) => !v)}
+                >
+                  <span className="fe-accordion-title">
+                    <Icon icon={tablesExpanded ? 'chevron-down' : 'chevron-right'} size={12} />
+                    <span>{locale === 'zh' ? 'OpenType 表与 @font-face' : 'OpenType Tables & CSS'}</span>
+                  </span>
+                  <span className="fe-pill">{info.tables?.length ?? 0}</span>
+                </button>
+                {tablesExpanded && (
+                  <div className="fe-accordion-body fe-accordion-pad">
+                    <FontTablesPanel
+                      fontFamily={info.fontFamily}
+                      fileName={info.fileName}
+                      format={info.format || 'ttf'}
+                      tables={info.tables ?? []}
+                      onCopy={handleCopy}
+                    />
+                  </div>
+                )}
+              </div>
+            </aside>
+          </>
         )}
       </div>
     </div>
