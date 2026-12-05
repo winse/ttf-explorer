@@ -49,8 +49,9 @@ const FontStudioApp: React.FC = () => {
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
 
-  // Collapsible & resizable panels state
+  // Collapsible & resizable panels state (Left, Bottom, Right)
   const [leftOpen, setLeftOpen] = useState(true);
+  const [leftWidth, setLeftWidth] = useState(215);
   const [rightOpen, setRightOpen] = useState(true);
   const [rightWidth, setRightWidth] = useState(340);
   const [bottomOpen, setBottomOpen] = useState(true);
@@ -62,12 +63,16 @@ const FontStudioApp: React.FC = () => {
   const [tablesExpanded, setTablesExpanded] = useState(false);
 
   // Dragging refs for smooth resizing
+  const draggingLeftRef = useRef(false);
   const draggingRightRef = useRef(false);
   const draggingBottomRef = useRef(false);
   const centerColRef = useRef<HTMLDivElement>(null);
 
   const onMouseMove = useCallback((e: MouseEvent) => {
-    if (draggingRightRef.current) {
+    if (draggingLeftRef.current) {
+      const next = Math.max(150, Math.min(420, e.clientX));
+      setLeftWidth(next);
+    } else if (draggingRightRef.current) {
       const next = Math.max(240, Math.min(620, window.innerWidth - e.clientX));
       setRightWidth(next);
     } else if (draggingBottomRef.current && centerColRef.current) {
@@ -78,7 +83,8 @@ const FontStudioApp: React.FC = () => {
   }, []);
 
   const onMouseUp = useCallback(() => {
-    if (draggingRightRef.current || draggingBottomRef.current) {
+    if (draggingLeftRef.current || draggingRightRef.current || draggingBottomRef.current) {
+      draggingLeftRef.current = false;
       draggingRightRef.current = false;
       draggingBottomRef.current = false;
       document.body.style.cursor = '';
@@ -94,6 +100,12 @@ const FontStudioApp: React.FC = () => {
       window.removeEventListener('mouseup', onMouseUp);
     };
   }, [onMouseMove, onMouseUp]);
+
+  const startResizeLeft = () => {
+    draggingLeftRef.current = true;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+  };
 
   const startResizeRight = () => {
     draggingRightRef.current = true;
@@ -163,7 +175,7 @@ const FontStudioApp: React.FC = () => {
 
   return (
     <div className="fe-shell">
-      {/* Full-width 38px Studio Top Bar (no page tabs; panel toggles only) */}
+      {/* Full-width 38px Studio Top Bar (panel toggles only) */}
       <header className="fe-topbar">
         <div className="fe-topbar-left">
           <Icon icon="font" size={14} className="fe-topbar-icon" />
@@ -231,64 +243,86 @@ const FontStudioApp: React.FC = () => {
 
       {/* Main Single-Canvas Studio Body */}
       <div className="fe-body">
-        {/* Left Sidebar: Search + Unicode Blocks */}
+        {/* Left Resizable & Collapsible Sidebar: Search + Unicode Blocks */}
         {leftOpen && (
-          <aside className="fe-sidebar">
-            <div className="fe-sidebar-search">
-              <InputGroup
-                small
-                leftIcon="search"
-                placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
-                value={query}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setQuery(v);
-                  searchGlyphs(v);
-                }}
-                rightElement={
-                  query ? (
-                    <Button
-                      minimal
-                      small
-                      icon="cross"
-                      onClick={() => {
-                        setQuery('');
-                        clearSearch();
-                      }}
-                    />
-                  ) : undefined
-                }
-              />
-            </div>
+          <>
+            <aside className="fe-sidebar" style={{ width: leftWidth }}>
+              <div className="fe-drawer-header">
+                <div className="fe-drawer-title">
+                  <Icon icon="panel-table" size={12} />
+                  <span>{locale === 'zh' ? 'Unicode 分区' : 'Unicode Blocks'}</span>
+                </div>
+                <Button
+                  small
+                  minimal
+                  icon="chevron-left"
+                  onClick={() => setLeftOpen(false)}
+                  title={locale === 'zh' ? '折叠左侧面板' : 'Collapse sidebar'}
+                />
+              </div>
 
-            <div className="fe-block-list">
-              <button
-                type="button"
-                className={`fe-block-item ${blockId === 'all' && !glyphSearchResults ? 'is-active' : ''}`}
-                onClick={() => {
-                  setQuery('');
-                  selectBlock('all');
-                }}
-              >
-                <span className="fe-block-name">{locale === 'zh' ? '全部字形' : 'All Glyphs'}</span>
-                <span className="fe-block-count">{glyphCount}</span>
-              </button>
-              {(info.unicodeBlocks ?? []).map((blk) => (
+              <div className="fe-sidebar-search">
+                <InputGroup
+                  small
+                  leftIcon="search"
+                  placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
+                  value={query}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setQuery(v);
+                    searchGlyphs(v);
+                  }}
+                  rightElement={
+                    query ? (
+                      <Button
+                        minimal
+                        small
+                        icon="cross"
+                        onClick={() => {
+                          setQuery('');
+                          clearSearch();
+                        }}
+                      />
+                    ) : undefined
+                  }
+                />
+              </div>
+
+              <div className="fe-block-list">
                 <button
-                  key={blk.id}
                   type="button"
-                  className={`fe-block-item ${blockId === blk.id && !glyphSearchResults ? 'is-active' : ''}`}
+                  className={`fe-block-item ${blockId === 'all' && !glyphSearchResults ? 'is-active' : ''}`}
                   onClick={() => {
                     setQuery('');
-                    selectBlock(blk.id);
+                    selectBlock('all');
                   }}
                 >
-                  <span className="fe-block-name" title={blk.name}>{blk.name}</span>
-                  <span className="fe-block-count">{blk.count}</span>
+                  <span className="fe-block-name">{locale === 'zh' ? '全部字形' : 'All Glyphs'}</span>
+                  <span className="fe-block-count">{glyphCount}</span>
                 </button>
-              ))}
-            </div>
-          </aside>
+                {(info.unicodeBlocks ?? []).map((blk) => (
+                  <button
+                    key={blk.id}
+                    type="button"
+                    className={`fe-block-item ${blockId === blk.id && !glyphSearchResults ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setQuery('');
+                      selectBlock(blk.id);
+                    }}
+                  >
+                    <span className="fe-block-name" title={blk.name}>{blk.name}</span>
+                    <span className="fe-block-count">{blk.count}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+            <div
+              className="fe-resizer-v"
+              role="separator"
+              aria-orientation="vertical"
+              onMouseDown={startResizeLeft}
+            />
+          </>
         )}
 
         {/* Center Column: Glyph Grid (top) + Resizable & Collapsible Waterfall Drawer (bottom) */}

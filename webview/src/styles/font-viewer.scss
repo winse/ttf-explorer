@@ -86,14 +86,13 @@
   overflow: hidden;
 }
 
-/* Left Sidebar */
+/* Left Resizable & Collapsible Sidebar */
 .fe-sidebar {
-  width: 210px;
-  min-width: 170px;
+  min-width: 150px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.18));
+  overflow: hidden;
   background: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.025));
 }
 
