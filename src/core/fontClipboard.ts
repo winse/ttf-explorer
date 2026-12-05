@@ -8,7 +8,7 @@ export type FontPasteIntent =
  * Classifies pasted text on the Font Explorer canvas:
  * - Hex codepoint (`U+4E2D`, `0x4E2D`, `\u4E2D`, `\e601`, `&#xe601;`) -> locate glyph by Unicode
  * - Glyph index (`#42`) -> locate glyph by index
- * - Single Unicode character (`中`, `A`, `🚀`) -> locate glyph by codepoint
+ * - Single Unicode character (`中`, `A`, `🚀`, PUA icon `\uE01A`) -> locate glyph by codepoint
  * - Multi-character string -> populate Waterfall sample text
  */
 export function parseFontPasteIntent(raw: string): FontPasteIntent {
@@ -40,7 +40,7 @@ export function parseFontPasteIntent(raw: string): FontPasteIntent {
     }
   }
 
-  // Single code point character (handles Astral / Emoji surrogates cleanly via Array.from)
+  // Single code point character (handles Astral / Emoji / PUA IconFont cleanly via Array.from)
   const chars = Array.from(trimmed);
   if (chars.length === 1) {
     const cp = chars[0].codePointAt(0);
@@ -54,7 +54,8 @@ export function parseFontPasteIntent(raw: string): FontPasteIntent {
 
 /**
  * Formats the default Ctrl/Cmd+C payload for a selected glyph:
- * - Mapped standard character -> literal character (or `U+XXXX` for PUA/control characters)
+ * - Mapped printable/PUA character -> literal character (renders directly in Waterfall & editors)
+ * - Non-printable C0/C1 control chars -> `U+XXXX` hex
  * - Unmapped glyph -> SVG `<path d="...">` (or `#index name`)
  */
 export function formatDefaultGlyphCopy(glyph: {
@@ -66,12 +67,16 @@ export function formatDefaultGlyphCopy(glyph: {
   const cp = glyph.unicode[0];
   if (cp !== undefined) {
     const hex = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
-    // Private Use Area (IconFont) or C0/C1 control chars: copy U+XXXX hex so it's readable & re-pastable
-    if ((cp >= 0xe000 && cp <= 0xf8ff) || cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
+    // Non-printable C0/C1 control chars: copy U+XXXX hex
+    if (cp < 0x20 || (cp >= 0x7f && cp <= 0x9f)) {
       return { text: hex, label: hex };
     }
     const ch = String.fromCodePoint(cp);
-    return { text: ch, label: `"${ch}" (${hex})` };
+    const isPua = cp >= 0xe000 && cp <= 0xf8ff;
+    return {
+      text: ch,
+      label: isPua ? `${hex} (${glyph.name})` : `"${ch}" (${hex})`,
+    };
   }
   if (glyph.svgPath) {
     return { text: glyph.svgPath, label: `<path> (#${glyph.index})` };

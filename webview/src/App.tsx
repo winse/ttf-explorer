@@ -3,12 +3,16 @@ import {
   HTMLSelect,
   Icon,
   InputGroup,
+  Menu,
+  MenuDivider,
+  MenuItem,
   NonIdealState,
   Spinner,
   Tooltip,
 } from '@blueprintjs/core';
 import {
   createVscodeRpcClient,
+  readHostClipboard,
   useEditCommands,
   useHistoryStack,
   writeHostClipboard,
@@ -16,6 +20,12 @@ import {
 } from '@winse/data-viewer/shell';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDefaultGlyphCopy, parseFontPasteIntent } from '../../src/core/fontClipboard';
+import {
+  generateGlyphCssContent,
+  generateGlyphHtmlEntity,
+  generateGlyphSvg,
+  generateUnicodeEscape,
+} from '../../src/core/fontCodegen';
 import { FontTablesPanel } from './components/FontTablesPanel';
 import { GlyphInspector } from './components/GlyphInspector';
 import { ThemedFontViewer } from './components/ThemedFontViewer';
@@ -25,6 +35,7 @@ import {
   WaterfallPreview,
 } from './components/WaterfallPreview';
 import { useFontViewer } from './hooks/useFontViewer';
+import type { GlyphSummary } from './types/font';
 
 interface FontStudioSnapshot {
   selectedGlyphIndex: number | null;
@@ -81,6 +92,7 @@ const FontStudioApp: React.FC = () => {
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
   const [toast, setToast] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; glyph: GlyphSummary } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rpcRef = useRef<VscodeRpcClient | null>(null);
 
@@ -102,6 +114,23 @@ const FontStudioApp: React.FC = () => {
       rpc.dispose();
     };
   }, []);
+
+  // Dismiss custom context menu on click outside, scroll, or Escape
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
 
   // Reset history stack cleanly whenever a font (or a different .ttc face) finishes loading
   const prevFaceKeyRef = useRef<string>('');
@@ -281,6 +310,30 @@ const FontStudioApp: React.FC = () => {
     [findGlyphByUnicode, findGlyphByIndex, history, locale, showToast],
   );
 
+  const triggerMenuPaste = useCallback(async () => {
+    const clipText = await readHostClipboard(rpcRef.current);
+    if (clipText) {
+      handleCanvasPaste(clipText);
+    } else {
+      showToast(locale === 'zh' ? '剪贴板为空' : 'Clipboard is empty');
+    }
+  }, [handleCanvasPaste, locale, showToast]);
+
+  const appendGlyphToWaterfall = useCallback(
+    (g: GlyphSummary) => {
+      const cp = g.unicode[0];
+      if (cp === undefined) return;
+      const ch = String.fromCodePoint(cp);
+      setBottomOpen(true);
+      history.pushState(
+        { ...snapRef.current, waterfallText: `${snapRef.current.waterfallText}${ch}` },
+        `Append #${g.index}`,
+      );
+      showToast(locale === 'zh' ? `已追加到瀑布流预览` : `Appended to Waterfall preview`);
+    },
+    [history, locale, showToast],
+  );
+
   const applySnapshot = useCallback(
     (snap: FontStudioSnapshot) => {
       if (snap.blockId !== blockId) {
@@ -330,13 +383,24 @@ const FontStudioApp: React.FC = () => {
     history.pushState({ ...snapRef.current, blockId: nextBlock }, `Block: ${nextBlock}`);
   };
 
-  const handleSelectGlyphCard = (g: (typeof displayedGlyphs)[number]) => {
+  const handleSelectGlyphCard = (g: GlyphSummary) => {
     prevSelectedIdxRef.current = g.index;
     setSelectedGlyph(g);
     history.pushState(
       { ...snapRef.current, selectedGlyphIndex: g.index },
       `Select #${g.index} (${g.name})`,
     );
+  };
+
+  const handleGlyphContextMenu = (e: React.MouseEvent, g: GlyphSummary) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleSelectGlyphCard(g);
+    const menuWidth = 220;
+    const menuHeight = 290;
+    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth - 8));
+    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuHeight - 8));
+    setContextMenu({ x, y, glyph: g });
   };
 
   const handleWaterfallTextChange = (nextText: string, label = 'Edit sample text', coalesceKey?: string) => {
@@ -596,6 +660,7 @@ const FontStudioApp: React.FC = () => {
                       type="button"
                       className={`fe-glyph-card ${isSelected ? 'is-selected' : ''}`}
                       onClick={() => handleSelectGlyphCard(g)}
+                      onContextMenu={(e) => handleGlyphContextMenu(e, g)}
                       title={`${g.name} (${codeLabel})`}
                     >
                       <div className="fe-glyph-thumb">
@@ -768,6 +833,114 @@ const FontStudioApp: React.FC = () => {
           </>
         )}
       </div>
+
+      {/* Custom Glyph Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          className="fe-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <Menu>
+            {(() => {
+              const g = contextMenu.glyph;
+              const cp = g.unicode[0];
+              const hex = cp !== undefined ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : null;
+              const defCopy = formatDefaultGlyphCopy(g);
+              return (
+                <>
+                  <MenuItem
+                    icon="clipboard"
+                    text={locale === 'zh' ? '复制字符' : 'Copy Character'}
+                    label="Ctrl/Cmd+C"
+                    onClick={() => {
+                      handleCopy(defCopy.text, defCopy.label);
+                      setContextMenu(null);
+                    }}
+                  />
+                  {cp !== undefined && hex && (
+                    <>
+                      <MenuItem
+                        icon="tag"
+                        text={locale === 'zh' ? `复制 Unicode (${hex})` : `Copy Unicode (${hex})`}
+                        onClick={() => {
+                          handleCopy(hex, hex);
+                          setContextMenu(null);
+                        }}
+                      />
+                      <MenuItem
+                        icon="code"
+                        text={locale === 'zh' ? '复制 CSS' : 'Copy CSS'}
+                        label={generateGlyphCssContent(cp)}
+                        onClick={() => {
+                          handleCopy(generateGlyphCssContent(cp), 'CSS');
+                          setContextMenu(null);
+                        }}
+                      />
+                      <MenuItem
+                        icon="code-block"
+                        text={locale === 'zh' ? '复制 HTML 实体' : 'Copy HTML Entity'}
+                        label={generateGlyphHtmlEntity(cp)}
+                        onClick={() => {
+                          handleCopy(generateGlyphHtmlEntity(cp), 'HTML');
+                          setContextMenu(null);
+                        }}
+                      />
+                      <MenuItem
+                        icon="dot"
+                        text={locale === 'zh' ? '复制转义码' : 'Copy Escape'}
+                        label={generateUnicodeEscape(cp)}
+                        onClick={() => {
+                          handleCopy(generateUnicodeEscape(cp), hex);
+                          setContextMenu(null);
+                        }}
+                      />
+                    </>
+                  )}
+                  <MenuDivider />
+                  <MenuItem
+                    icon="media"
+                    text={locale === 'zh' ? '复制 SVG' : 'Copy SVG'}
+                    onClick={() => {
+                      handleCopy(generateGlyphSvg(g, upm, ascent, descent), 'SVG');
+                      setContextMenu(null);
+                    }}
+                  />
+                  <MenuItem
+                    icon="draw"
+                    text={locale === 'zh' ? '复制 <path>' : 'Copy <path>'}
+                    onClick={() => {
+                      handleCopy(g.svgPath, '<path>');
+                      setContextMenu(null);
+                    }}
+                  />
+                  <MenuDivider />
+                  {cp !== undefined && (
+                    <MenuItem
+                      icon="add-to-artifact"
+                      text={locale === 'zh' ? '追加到瀑布流预览' : 'Append to Waterfall'}
+                      onClick={() => {
+                        appendGlyphToWaterfall(g);
+                        setContextMenu(null);
+                      }}
+                    />
+                  )}
+                  <MenuItem
+                    icon="duplicate"
+                    text={locale === 'zh' ? '粘贴定位 / 预览' : 'Paste to Locate / Preview'}
+                    label="Ctrl/Cmd+V"
+                    onClick={() => {
+                      void triggerMenuPaste();
+                      setContextMenu(null);
+                    }}
+                  />
+                </>
+              );
+            })()}
+          </Menu>
+        </div>
+      )}
     </div>
   );
 };

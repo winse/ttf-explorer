@@ -11,7 +11,7 @@ import { FontInfo, GlyphSummary } from '../types/font';
 export interface GlyphInspectorProps {
   glyph: GlyphSummary | null;
   info: FontInfo;
-  onCopy: (text: string) => void;
+  onCopy: (text: string, label?: string) => void;
   locale: 'en' | 'zh';
 }
 
@@ -144,26 +144,36 @@ export const GlyphInspector: React.FC<GlyphInspectorProps> = ({ glyph, info, onC
       <div className="fe-inspector-section">
         <div className="fe-section-label">{locale === 'zh' ? '一键复制代码' : 'Quick Copy'}</div>
         <div className="fe-copy-grid">
+          {primaryCp !== undefined && (
+            <Button
+              small
+              outlined
+              icon="clipboard"
+              onClick={() => onCopy(String.fromCodePoint(primaryCp), `${hexCp} (${glyph.name})`)}
+            >
+              {locale === 'zh' ? '字符' : 'Char'}
+            </Button>
+          )}
           <Button
             small
             outlined
             icon="code"
-            onClick={() => onCopy(generateGlyphSvg(glyph, upm, ascent, descent))}
+            onClick={() => onCopy(generateGlyphSvg(glyph, upm, ascent, descent), 'SVG')}
           >
             SVG
           </Button>
-          <Button small outlined icon="draw" onClick={() => onCopy(glyph.svgPath)}>
+          <Button small outlined icon="draw" onClick={() => onCopy(glyph.svgPath, '<path>')}>
             &lt;path&gt;
           </Button>
           {primaryCp !== undefined && (
             <>
-              <Button small outlined onClick={() => onCopy(generateGlyphCssContent(primaryCp))}>
+              <Button small outlined onClick={() => onCopy(generateGlyphCssContent(primaryCp), 'CSS')}>
                 CSS
               </Button>
-              <Button small outlined onClick={() => onCopy(generateGlyphHtmlEntity(primaryCp))}>
+              <Button small outlined onClick={() => onCopy(generateGlyphHtmlEntity(primaryCp), 'HTML')}>
                 HTML
               </Button>
-              <Button small outlined onClick={() => onCopy(generateUnicodeEscape(primaryCp))}>
+              <Button small outlined onClick={() => onCopy(generateUnicodeEscape(primaryCp), hexCp)}>
                 {hexCp}
               </Button>
             </>
