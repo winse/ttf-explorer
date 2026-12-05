@@ -5,13 +5,42 @@ import {
   InputGroup,
   NonIdealState,
   Spinner,
+  Tooltip,
 } from '@blueprintjs/core';
+import {
+  createVscodeRpcClient,
+  useEditCommands,
+  useHistoryStack,
+  writeHostClipboard,
+  type VscodeRpcClient,
+} from '@winse/data-viewer/shell';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatDefaultGlyphCopy, parseFontPasteIntent } from '../../src/core/fontClipboard';
 import { FontTablesPanel } from './components/FontTablesPanel';
 import { GlyphInspector } from './components/GlyphInspector';
 import { ThemedFontViewer } from './components/ThemedFontViewer';
-import { WaterfallPreview } from './components/WaterfallPreview';
+import {
+  DEFAULT_OT_FEATURES,
+  WATERFALL_PRESETS,
+  WaterfallPreview,
+} from './components/WaterfallPreview';
 import { useFontViewer } from './hooks/useFontViewer';
+
+interface FontStudioSnapshot {
+  selectedGlyphIndex: number | null;
+  blockId: string;
+  waterfallText: string;
+  otFeatures: Record<string, boolean>;
+  axisValues: Record<string, number>;
+}
+
+const DEFAULT_SNAPSHOT: FontStudioSnapshot = {
+  selectedGlyphIndex: 0,
+  blockId: 'all',
+  waterfallText: WATERFALL_PRESETS.en,
+  otFeatures: { ...DEFAULT_OT_FEATURES },
+  axisValues: {},
+};
 
 function formatBytes(bytes?: number): string {
   if (!bytes) return '—';
@@ -35,10 +64,13 @@ const FontStudioApp: React.FC = () => {
     faceIndex,
     glyphs,
     selectedGlyph,
+    lastNotFound,
     setSelectedGlyph,
     loadPage,
     selectBlock,
     switchFace,
+    findGlyphByUnicode,
+    findGlyphByIndex,
     searchGlyphs,
     glyphSearchResults,
     clearSearch,
@@ -48,6 +80,76 @@ const FontStudioApp: React.FC = () => {
   const [locale, setLocale] = useState<'zh' | 'en'>(() =>
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rpcRef = useRef<VscodeRpcClient | null>(null);
+
+  const history = useHistoryStack<FontStudioSnapshot>(DEFAULT_SNAPSHOT, 50, 400);
+  const snapRef = useRef(history.state);
+  snapRef.current = history.state;
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 2400);
+  }, []);
+
+  useEffect(() => {
+    const rpc = createVscodeRpcClient({ defaultTimeoutMs: 10000 });
+    rpcRef.current = rpc;
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      rpc.dispose();
+    };
+  }, []);
+
+  // Reset history stack cleanly whenever a font (or a different .ttc face) finishes loading
+  const prevFaceKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!info) return;
+    const faceKey = `${info.fileName}#${info.faceIndex ?? 0}`;
+    if (prevFaceKeyRef.current !== faceKey) {
+      prevFaceKeyRef.current = faceKey;
+      const defaultAxes = Object.fromEntries(
+        (info.variableAxes ?? []).map((a) => [a.tag, a.defaultValue]),
+      );
+      history.reset(
+        {
+          selectedGlyphIndex: glyphs[0]?.index ?? 0,
+          blockId: 'all',
+          waterfallText: WATERFALL_PRESETS.en,
+          otFeatures: { ...DEFAULT_OT_FEATURES },
+          axisValues: defaultAxes,
+        },
+        'Initial',
+      );
+    }
+  }, [info, glyphs, history]);
+
+  // Surface glyph-not-found feedback when pasting a missing character/codepoint
+  useEffect(() => {
+    if (lastNotFound) {
+      showToast(locale === 'zh' ? `未找到字形：${lastNotFound}` : `Glyph not found: ${lastNotFound}`);
+    }
+  }, [lastNotFound, locale, showToast]);
+
+  // Sync newly located glyph (from paste / search) into history snapshot
+  const prevSelectedIdxRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!selectedGlyph) return;
+    if (
+      prevSelectedIdxRef.current !== selectedGlyph.index &&
+      snapRef.current.selectedGlyphIndex !== selectedGlyph.index
+    ) {
+      prevSelectedIdxRef.current = selectedGlyph.index;
+      history.pushState(
+        { ...snapRef.current, selectedGlyphIndex: selectedGlyph.index },
+        `Select #${selectedGlyph.index} (${selectedGlyph.name})`,
+      );
+    } else {
+      prevSelectedIdxRef.current = selectedGlyph.index;
+    }
+  }, [selectedGlyph, history]);
 
   // Collapsible & resizable panels state (Left, Bottom, Right)
   const [leftOpen, setLeftOpen] = useState(true);
@@ -62,7 +164,6 @@ const FontStudioApp: React.FC = () => {
   const [infoExpanded, setInfoExpanded] = useState(false);
   const [tablesExpanded, setTablesExpanded] = useState(false);
 
-  // Dragging refs for smooth resizing
   const draggingLeftRef = useRef(false);
   const draggingRightRef = useRef(false);
   const draggingBottomRef = useRef(false);
@@ -106,13 +207,11 @@ const FontStudioApp: React.FC = () => {
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   };
-
   const startResizeRight = () => {
     draggingRightRef.current = true;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
   };
-
   const startResizeBottom = () => {
     draggingBottomRef.current = true;
     document.body.style.cursor = 'row-resize';
@@ -136,8 +235,125 @@ const FontStudioApp: React.FC = () => {
     [glyphSearchResults, glyphs],
   );
 
-  const handleCopy = (text: string) => {
-    window.vscode?.postMessage({ type: 'copyToClipboard', data: text });
+  const handleCopy = useCallback(
+    (text: string, label?: string) => {
+      void writeHostClipboard(text, rpcRef.current);
+      showToast(
+        label
+          ? locale === 'zh'
+            ? `已复制 ${label}`
+            : `Copied ${label}`
+          : locale === 'zh'
+            ? '已复制到剪贴板'
+            : 'Copied to clipboard',
+      );
+    },
+    [locale, showToast],
+  );
+
+  // Canvas-level Ctrl/Cmd+C: copy active glyph character / U+XXXX / <path>
+  const handleCanvasCopy = useCallback(() => {
+    if (!selectedGlyph) return;
+    const { text, label } = formatDefaultGlyphCopy(selectedGlyph);
+    handleCopy(text, label);
+  }, [selectedGlyph, handleCopy]);
+
+  // Canvas-level Ctrl/Cmd+V: smart paste -> jump to glyph OR populate Waterfall sample text
+  const handleCanvasPaste = useCallback(
+    (clipText: string) => {
+      const intent = parseFontPasteIntent(clipText);
+      if (intent.kind === 'codepoint') {
+        findGlyphByUnicode(intent.codePoint);
+        const hex = `U+${intent.codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+        showToast(locale === 'zh' ? `定位码点 ${hex}` : `Locate ${hex}`);
+      } else if (intent.kind === 'glyphIndex') {
+        findGlyphByIndex(intent.index);
+        showToast(locale === 'zh' ? `定位字形 #${intent.index}` : `Locate glyph #${intent.index}`);
+      } else if (intent.kind === 'waterfallText') {
+        setBottomOpen(true);
+        history.pushState(
+          { ...snapRef.current, waterfallText: intent.text },
+          'Paste sample text',
+        );
+        showToast(locale === 'zh' ? '已粘贴到瀑布流样张' : 'Pasted into Waterfall preview');
+      }
+    },
+    [findGlyphByUnicode, findGlyphByIndex, history, locale, showToast],
+  );
+
+  const applySnapshot = useCallback(
+    (snap: FontStudioSnapshot) => {
+      if (snap.blockId !== blockId) {
+        selectBlock(snap.blockId);
+      }
+      if (snap.selectedGlyphIndex !== null && snap.selectedGlyphIndex !== selectedGlyph?.index) {
+        const inPage = displayedGlyphs.find((g) => g.index === snap.selectedGlyphIndex);
+        if (inPage) {
+          prevSelectedIdxRef.current = inPage.index;
+          setSelectedGlyph(inPage);
+        } else {
+          findGlyphByIndex(snap.selectedGlyphIndex);
+        }
+      }
+    },
+    [blockId, selectBlock, selectedGlyph, displayedGlyphs, setSelectedGlyph, findGlyphByIndex],
+  );
+
+  const handleUndo = useCallback(() => {
+    const res = history.undo();
+    if (res) {
+      applySnapshot(res.state);
+      showToast(`${locale === 'zh' ? '已撤销' : 'Undo'}: ${res.label}`);
+    }
+  }, [history, applySnapshot, locale, showToast]);
+
+  const handleRedo = useCallback(() => {
+    const res = history.redo();
+    if (res) {
+      applySnapshot(res.state);
+      showToast(`${locale === 'zh' ? '已重做' : 'Redo'}: ${res.label}`);
+    }
+  }, [history, applySnapshot, locale, showToast]);
+
+  // Register focus-aware C/V/X/Z/Y & DOM copy/cut/paste commands
+  useEditCommands({
+    onCopy: handleCanvasCopy,
+    onPaste: handleCanvasPaste,
+    onUndo: handleUndo,
+    onRedo: handleRedo,
+    rpc: rpcRef.current,
+  });
+
+  const handleSelectBlock = (nextBlock: string) => {
+    setQuery('');
+    selectBlock(nextBlock);
+    history.pushState({ ...snapRef.current, blockId: nextBlock }, `Block: ${nextBlock}`);
+  };
+
+  const handleSelectGlyphCard = (g: (typeof displayedGlyphs)[number]) => {
+    prevSelectedIdxRef.current = g.index;
+    setSelectedGlyph(g);
+    history.pushState(
+      { ...snapRef.current, selectedGlyphIndex: g.index },
+      `Select #${g.index} (${g.name})`,
+    );
+  };
+
+  const handleWaterfallTextChange = (nextText: string, label = 'Edit sample text', coalesceKey?: string) => {
+    history.pushState({ ...snapRef.current, waterfallText: nextText }, label, coalesceKey);
+  };
+
+  const handleFeatureToggle = (feature: string, enabled: boolean) => {
+    const nextFeatures = { ...snapRef.current.otFeatures, [feature]: enabled };
+    history.pushState(
+      { ...snapRef.current, otFeatures: nextFeatures },
+      `${feature}: ${enabled ? 'ON' : 'OFF'}`,
+    );
+  };
+
+  const handleAxisRelease = (tag: string, val: number) => {
+    const nextAxes = { ...snapRef.current.axisValues, [tag]: val };
+    history.pushState({ ...snapRef.current, axisValues: nextAxes }, `Axis ${tag}=${val}`);
   };
 
   if (loading && !info) {
@@ -175,7 +391,7 @@ const FontStudioApp: React.FC = () => {
 
   return (
     <div className="fe-shell">
-      {/* Full-width 38px Studio Top Bar (panel toggles only) */}
+      {/* Full-width 38px Studio Top Bar (Undo/Redo + Panel toggles) */}
       <header className="fe-topbar">
         <div className="fe-topbar-left">
           <Icon icon="font" size={14} className="fe-topbar-icon" />
@@ -195,9 +411,53 @@ const FontStudioApp: React.FC = () => {
               onChange={(e) => switchFace(Number(e.currentTarget.value))}
             />
           )}
+          {toast && <span className="fe-toast-pill">{toast}</span>}
         </div>
 
         <div className="fe-topbar-right">
+          <div className="fe-history-group">
+            <Tooltip
+              content={
+                history.canUndo && history.undoLabel
+                  ? `${locale === 'zh' ? '撤销' : 'Undo'}: ${history.undoLabel}`
+                  : locale === 'zh'
+                    ? '没有可撤销的操作'
+                    : 'Nothing to undo'
+              }
+              placement="bottom"
+              hoverOpenDelay={300}
+              compact
+            >
+              <Button
+                small
+                minimal
+                icon="undo"
+                disabled={!history.canUndo}
+                onClick={handleUndo}
+              />
+            </Tooltip>
+            <Tooltip
+              content={
+                history.canRedo && history.redoLabel
+                  ? `${locale === 'zh' ? '重做' : 'Redo'}: ${history.redoLabel}`
+                  : locale === 'zh'
+                    ? '没有可重做的操作'
+                    : 'Nothing to redo'
+              }
+              placement="bottom"
+              hoverOpenDelay={300}
+              compact
+            >
+              <Button
+                small
+                minimal
+                icon="redo"
+                disabled={!history.canRedo}
+                onClick={handleRedo}
+              />
+            </Tooltip>
+          </div>
+
           <div className="fe-panel-toggles">
             <Button
               small
@@ -292,10 +552,7 @@ const FontStudioApp: React.FC = () => {
                 <button
                   type="button"
                   className={`fe-block-item ${blockId === 'all' && !glyphSearchResults ? 'is-active' : ''}`}
-                  onClick={() => {
-                    setQuery('');
-                    selectBlock('all');
-                  }}
+                  onClick={() => handleSelectBlock('all')}
                 >
                   <span className="fe-block-name">{locale === 'zh' ? '全部字形' : 'All Glyphs'}</span>
                   <span className="fe-block-count">{glyphCount}</span>
@@ -305,10 +562,7 @@ const FontStudioApp: React.FC = () => {
                     key={blk.id}
                     type="button"
                     className={`fe-block-item ${blockId === blk.id && !glyphSearchResults ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setQuery('');
-                      selectBlock(blk.id);
-                    }}
+                    onClick={() => handleSelectBlock(blk.id)}
                   >
                     <span className="fe-block-name" title={blk.name}>{blk.name}</span>
                     <span className="fe-block-count">{blk.count}</span>
@@ -341,7 +595,7 @@ const FontStudioApp: React.FC = () => {
                       key={g.index}
                       type="button"
                       className={`fe-glyph-card ${isSelected ? 'is-selected' : ''}`}
-                      onClick={() => setSelectedGlyph(g)}
+                      onClick={() => handleSelectGlyphCard(g)}
                       title={`${g.name} (${codeLabel})`}
                     >
                       <div className="fe-glyph-thumb">
@@ -415,6 +669,12 @@ const FontStudioApp: React.FC = () => {
                   <WaterfallPreview
                     fontFamilyCss={`'${previewFamily}', sans-serif`}
                     variableAxes={info.variableAxes}
+                    text={history.state.waterfallText}
+                    features={history.state.otFeatures}
+                    axisValues={history.state.axisValues}
+                    onTextChange={handleWaterfallTextChange}
+                    onFeatureToggle={handleFeatureToggle}
+                    onAxisRelease={handleAxisRelease}
                   />
                 </div>
               </section>
@@ -432,7 +692,6 @@ const FontStudioApp: React.FC = () => {
               onMouseDown={startResizeRight}
             />
             <aside className="fe-right-dock" style={{ width: rightWidth }}>
-              {/* Collapsible Section 1: Glyph Inspector */}
               <div className="fe-accordion">
                 <button
                   type="button"
@@ -443,9 +702,7 @@ const FontStudioApp: React.FC = () => {
                     <Icon icon={inspectorExpanded ? 'chevron-down' : 'chevron-right'} size={12} />
                     <span>{locale === 'zh' ? '字形详情检视' : 'Glyph Inspector'}</span>
                   </span>
-                  {selectedGlyph && (
-                    <span className="fe-pill">#{selectedGlyph.index}</span>
-                  )}
+                  {selectedGlyph && <span className="fe-pill">#{selectedGlyph.index}</span>}
                 </button>
                 {inspectorExpanded && (
                   <div className="fe-accordion-body">
@@ -454,7 +711,6 @@ const FontStudioApp: React.FC = () => {
                 )}
               </div>
 
-              {/* Collapsible Section 2: Font Information */}
               <div className="fe-accordion">
                 <button
                   type="button"
@@ -484,7 +740,6 @@ const FontStudioApp: React.FC = () => {
                 )}
               </div>
 
-              {/* Collapsible Section 3: OpenType Tables & @font-face */}
               <div className="fe-accordion">
                 <button
                   type="button"

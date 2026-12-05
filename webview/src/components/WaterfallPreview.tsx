@@ -1,34 +1,68 @@
 import { Button, ButtonGroup, Card, Slider, Switch, Tag } from '@blueprintjs/core';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
-export interface WaterfallPreviewProps {
-  fontFamilyCss: string;
-  variableAxes?: Array<{ tag: string; minValue: number; defaultValue: number; maxValue: number }>;
-}
-
-const PRESETS: Record<string, string> = {
+export const WATERFALL_PRESETS: Record<string, string> = {
   en: 'The quick brown fox jumps over the lazy dog 0123456789',
   zh: '永和九年，岁在癸丑，暮春之初，会于会稽山阴之兰亭。0123456789',
   code: 'const fn = (a !== b && c === d) => a >= b -> c <= d;',
 };
+
+export const DEFAULT_OT_FEATURES: Record<string, boolean> = {
+  liga: true,
+  calt: true,
+  tnum: false,
+  smcp: false,
+  kern: true,
+};
+
 const SIZES = [12, 16, 20, 28, 36, 48, 72];
 const OT_FEATURES = ['liga', 'calt', 'tnum', 'smcp', 'kern'] as const;
+
+export interface WaterfallPreviewProps {
+  fontFamilyCss: string;
+  variableAxes?: Array<{ tag: string; minValue: number; defaultValue: number; maxValue: number }>;
+  text?: string;
+  features?: Record<string, boolean>;
+  axisValues?: Record<string, number>;
+  onTextChange?: (nextText: string, label?: string, coalesceKey?: string) => void;
+  onFeatureToggle?: (feature: string, enabled: boolean) => void;
+  onAxisRelease?: (tag: string, val: number) => void;
+}
 
 export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
   fontFamilyCss,
   variableAxes = [],
+  text: controlledText,
+  features: controlledFeatures,
+  axisValues: controlledAxes,
+  onTextChange,
+  onFeatureToggle,
+  onAxisRelease,
 }) => {
-  const [text, setText] = useState(PRESETS.en);
-  const [features, setFeatures] = useState<Record<string, boolean>>({
-    liga: true,
-    calt: true,
-    tnum: false,
-    smcp: false,
-    kern: true,
-  });
-  const [axisValues, setAxisValues] = useState<Record<string, number>>(() =>
+  const [localText, setLocalText] = useState(WATERFALL_PRESETS.en);
+  const [localFeatures, setLocalFeatures] = useState<Record<string, boolean>>(DEFAULT_OT_FEATURES);
+  const [draftAxes, setDraftAxes] = useState<Record<string, number>>(() =>
     Object.fromEntries(variableAxes.map((a) => [a.tag, a.defaultValue])),
   );
+
+  useEffect(() => {
+    if (controlledAxes) {
+      setDraftAxes(controlledAxes);
+    }
+  }, [controlledAxes]);
+
+  const text = controlledText ?? localText;
+  const features = controlledFeatures ?? localFeatures;
+
+  const updateText = (next: string, label = 'Edit sample text', coalesceKey?: string) => {
+    if (onTextChange) onTextChange(next, label, coalesceKey);
+    else setLocalText(next);
+  };
+
+  const toggleFeature = (f: string, checked: boolean) => {
+    if (onFeatureToggle) onFeatureToggle(f, checked);
+    else setLocalFeatures((prev) => ({ ...prev, [f]: checked }));
+  };
 
   const fontFeatureSettings = useMemo(
     () => OT_FEATURES.map((f) => `"${f}" ${features[f] ? 1 : 0}`).join(', '),
@@ -36,16 +70,22 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
   );
   const fontVariationSettings = useMemo(() => {
     if (variableAxes.length === 0) return undefined;
-    return variableAxes.map((a) => `"${a.tag}" ${axisValues[a.tag] ?? a.defaultValue}`).join(', ');
-  }, [variableAxes, axisValues]);
+    return variableAxes.map((a) => `"${a.tag}" ${draftAxes[a.tag] ?? a.defaultValue}`).join(', ');
+  }, [variableAxes, draftAxes]);
 
   return (
     <Card style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <ButtonGroup minimal>
-          <Button small onClick={() => setText(PRESETS.en)}>English Pangram</Button>
-          <Button small onClick={() => setText(PRESETS.zh)}>中文排印样张</Button>
-          <Button small onClick={() => setText(PRESETS.code)}>Coding Ligatures</Button>
+          <Button small onClick={() => updateText(WATERFALL_PRESETS.en, 'Preset: English Pangram')}>
+            English Pangram
+          </Button>
+          <Button small onClick={() => updateText(WATERFALL_PRESETS.zh, 'Preset: 中文排印样张')}>
+            中文排印样张
+          </Button>
+          <Button small onClick={() => updateText(WATERFALL_PRESETS.code, 'Preset: Coding Ligatures')}>
+            Coding Ligatures
+          </Button>
         </ButtonGroup>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {OT_FEATURES.map((f) => (
@@ -53,8 +93,8 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
               key={f}
               inline
               label={f}
-              checked={features[f]}
-              onChange={(e) => setFeatures((prev) => ({ ...prev, [f]: e.currentTarget.checked }))}
+              checked={Boolean(features[f])}
+              onChange={(e) => toggleFeature(f, e.currentTarget.checked)}
             />
           ))}
         </div>
@@ -64,14 +104,15 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', padding: '4px 8px' }}>
           {variableAxes.map((axis) => (
             <div key={axis.tag} style={{ minWidth: 160 }}>
-              <Tag minimal>{axis.tag}: {axisValues[axis.tag] ?? axis.defaultValue}</Tag>
+              <Tag minimal>{axis.tag}: {draftAxes[axis.tag] ?? axis.defaultValue}</Tag>
               <Slider
                 min={axis.minValue}
                 max={axis.maxValue}
                 stepSize={Math.max(1, (axis.maxValue - axis.minValue) / 50)}
                 labelStepSize={Math.max(1, axis.maxValue - axis.minValue)}
-                value={axisValues[axis.tag] ?? axis.defaultValue}
-                onChange={(val) => setAxisValues((prev) => ({ ...prev, [axis.tag]: val }))}
+                value={draftAxes[axis.tag] ?? axis.defaultValue}
+                onChange={(val) => setDraftAxes((prev) => ({ ...prev, [axis.tag]: val }))}
+                onRelease={(val) => onAxisRelease?.(axis.tag, val)}
               />
             </div>
           ))}
@@ -80,7 +121,7 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
 
       <textarea
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => updateText(e.target.value, 'Edit sample text', 'waterfall-text')}
         rows={2}
         style={{ width: '100%', padding: 8, fontSize: 13 }}
       />

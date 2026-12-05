@@ -6,6 +6,11 @@ export class MessageHandler {
     const { type } = message;
 
     switch (type) {
+      case 'rpc.request':
+        this.handleRpcRequest(message as unknown as { requestId: string; method: string; params?: any }, context);
+        break;
+      case 'rpc.cancel':
+        break;
       case 'getFontData':
         this.handleGetFontData(message as { faceIndex?: number; pageSize?: number }, context);
         break;
@@ -32,6 +37,36 @@ export class MessageHandler {
         break;
       default:
         break;
+    }
+  }
+
+  private async handleRpcRequest(
+    message: { requestId: string; method: string; params?: any },
+    context: MessageHandlerContext,
+  ): Promise<void> {
+    const { requestId, method, params } = message;
+    try {
+      if (method === 'clipboard.write') {
+        await vscode.env.clipboard.writeText(String(params?.text ?? ''));
+        context.panel.webview.postMessage({ type: 'rpc.response', requestId, result: { ok: true } });
+        return;
+      }
+      if (method === 'clipboard.read') {
+        const text = await vscode.env.clipboard.readText();
+        context.panel.webview.postMessage({ type: 'rpc.response', requestId, result: { text } });
+        return;
+      }
+      context.panel.webview.postMessage({
+        type: 'rpc.response',
+        requestId,
+        error: { code: 'UNSUPPORTED', message: `Unsupported RPC method: ${method}` },
+      });
+    } catch (error: unknown) {
+      context.panel.webview.postMessage({
+        type: 'rpc.response',
+        requestId,
+        error: { code: 'HOST_ERROR', message: error instanceof Error ? error.message : String(error) },
+      });
     }
   }
 
@@ -156,6 +191,5 @@ export class MessageHandler {
 
   private async copyToClipboard(text: string, _context: MessageHandlerContext): Promise<void> {
     await vscode.env.clipboard.writeText(text);
-    vscode.window.showInformationMessage('Copied to clipboard');
   }
 }

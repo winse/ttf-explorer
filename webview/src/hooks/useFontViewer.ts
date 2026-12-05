@@ -15,10 +15,13 @@ export interface UseFontViewerReturn {
   faceIndex: number;
   glyphs: GlyphSummary[];
   selectedGlyph: GlyphSummary | null;
+  lastNotFound: string | null;
   setSelectedGlyph: (g: GlyphSummary | null) => void;
   loadPage: (page: number, nextPageSize?: number, nextBlockId?: string) => void;
   selectBlock: (blockId: string) => void;
   switchFace: (faceIndex: number) => void;
+  findGlyphByUnicode: (codePoint: number) => void;
+  findGlyphByIndex: (index: number) => void;
   searchGlyphs: (query: string) => void;
   glyphSearchResults: GlyphSummary[] | null;
   clearSearch: () => void;
@@ -39,11 +42,12 @@ export function useFontViewer(): UseFontViewerReturn {
   const [glyphs, setGlyphs] = useState<GlyphSummary[]>([]);
   const [selectedGlyph, setSelectedGlyph] = useState<GlyphSummary | null>(null);
   const [glyphSearchResults, setGlyphSearchResults] = useState<GlyphSummary[] | null>(null);
+  const [lastNotFound, setLastNotFound] = useState<string | null>(null);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const msg = event.data;
-      if (!msg || !msg.type) return;
+      if (!msg || !msg.type || msg.type === 'rpc.response') return;
 
       switch (msg.type) {
         case 'loading':
@@ -66,6 +70,7 @@ export function useFontViewer(): UseFontViewerReturn {
           setGlyphs(msg.glyphs ?? []);
           setSelectedGlyph((msg.glyphs && msg.glyphs[0]) || null);
           setGlyphSearchResults(null);
+          setLastNotFound(null);
           setLoading(false);
           setError(null);
           break;
@@ -76,14 +81,14 @@ export function useFontViewer(): UseFontViewerReturn {
           setTotalGlyphs(msg.totalGlyphs ?? glyphCount);
           if (msg.blockId) setBlockId(msg.blockId);
           setGlyphs(msg.glyphs ?? []);
-          if (msg.glyphs && msg.glyphs.length > 0) {
-            setSelectedGlyph(msg.glyphs[0]);
-          }
           break;
         case 'glyphSearchResults':
           setGlyphSearchResults(msg.results ?? []);
           break;
         case 'glyphFound':
+          setLastNotFound(null);
+          setGlyphSearchResults(null);
+          setBlockId('all');
           if (msg.glyph) setSelectedGlyph(msg.glyph);
           if (msg.glyphs) {
             setGlyphs(msg.glyphs);
@@ -91,6 +96,14 @@ export function useFontViewer(): UseFontViewerReturn {
             setTotalPages(msg.totalPages ?? 1);
           }
           break;
+        case 'glyphNotFound': {
+          const target =
+            typeof msg.codePoint === 'number'
+              ? `U+${msg.codePoint.toString(16).toUpperCase().padStart(4, '0')}`
+              : `#${msg.index}`;
+          setLastNotFound(target);
+          break;
+        }
       }
     };
 
@@ -137,6 +150,20 @@ export function useFontViewer(): UseFontViewerReturn {
     [pageSize],
   );
 
+  const findGlyphByUnicode = useCallback(
+    (codePoint: number) => {
+      window.vscode?.postMessage({ type: 'findGlyphByUnicode', codePoint, faceIndex });
+    },
+    [faceIndex],
+  );
+
+  const findGlyphByIndex = useCallback(
+    (index: number) => {
+      window.vscode?.postMessage({ type: 'findGlyphByIndex', index, faceIndex });
+    },
+    [faceIndex],
+  );
+
   const searchGlyphs = useCallback(
     (query: string) => {
       if (!query.trim()) {
@@ -164,10 +191,13 @@ export function useFontViewer(): UseFontViewerReturn {
     faceIndex,
     glyphs,
     selectedGlyph,
+    lastNotFound,
     setSelectedGlyph,
     loadPage,
     selectBlock,
     switchFace,
+    findGlyphByUnicode,
+    findGlyphByIndex,
     searchGlyphs,
     glyphSearchResults,
     clearSearch,
