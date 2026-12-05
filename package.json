@@ -74,12 +74,18 @@
   },
   "scripts": {
     "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});for(const f of fs.readdirSync('.'))if(f.endsWith('.vsix'))fs.rmSync(f);\"",
+    "build:common": "cd ../data-viewer && npm run clean && npm run build",
+    "setup": "node scripts/setup.js",
+    "setup:link": "node scripts/setup.js --no-install",
     "compile": "npm run check-types && node esbuild.config.js",
     "compile:prod": "npm run check-types && node esbuild.config.js --production",
     "check-types": "tsc --noEmit",
-    "watch": "node esbuild.config.js --watch",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.config.js --watch",
+    "watch:tsc": "tsc --noEmit --watch",
     "package": "vsce package",
     "pkg": "npm run clean && npm run compile:prod && npm run package",
+    "publish": "vsce publish",
     "test:unit": "vitest run"
   },
   "dependencies": {
@@ -99,6 +105,7 @@
     "@vscode/vsce": "^3.2.1",
     "esbuild": "^0.27.0",
     "esbuild-sass-plugin": "^3.6.0",
+    "npm-run-all": "^4.1.5",
     "sass": "^1.97.3",
     "typescript": "^5.0.4",
     "vitest": "^1.6.1"
