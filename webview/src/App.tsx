@@ -40,6 +40,7 @@ import type { GlyphSummary } from './types/font';
 interface FontStudioSnapshot {
   selectedGlyphIndex: number | null;
   blockId: string;
+  searchQuery: string;
   waterfallText: string;
   otFeatures: Record<string, boolean>;
   axisValues: Record<string, number>;
@@ -48,6 +49,7 @@ interface FontStudioSnapshot {
 const DEFAULT_SNAPSHOT: FontStudioSnapshot = {
   selectedGlyphIndex: 0,
   blockId: 'all',
+  searchQuery: '',
   waterfallText: WATERFALL_PRESETS.en,
   otFeatures: { ...DEFAULT_OT_FEATURES },
   axisValues: {},
@@ -87,7 +89,6 @@ const FontStudioApp: React.FC = () => {
     clearSearch,
   } = useFontViewer();
 
-  const [query, setQuery] = useState('');
   const [locale, setLocale] = useState<'zh' | 'en'>(() =>
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
@@ -146,6 +147,7 @@ const FontStudioApp: React.FC = () => {
         {
           selectedGlyphIndex: glyphs[0]?.index ?? 0,
           blockId: 'all',
+          searchQuery: '',
           waterfallText: WATERFALL_PRESETS.en,
           otFeatures: { ...DEFAULT_OT_FEATURES },
           axisValues: defaultAxes,
@@ -336,6 +338,11 @@ const FontStudioApp: React.FC = () => {
 
   const applySnapshot = useCallback(
     (snap: FontStudioSnapshot) => {
+      if (snap.searchQuery.trim()) {
+        searchGlyphs(snap.searchQuery);
+      } else {
+        clearSearch();
+      }
       if (snap.blockId !== blockId) {
         selectBlock(snap.blockId);
       }
@@ -349,7 +356,7 @@ const FontStudioApp: React.FC = () => {
         }
       }
     },
-    [blockId, selectBlock, selectedGlyph, displayedGlyphs, setSelectedGlyph, findGlyphByIndex],
+    [blockId, selectBlock, searchGlyphs, clearSearch, selectedGlyph, displayedGlyphs, setSelectedGlyph, findGlyphByIndex],
   );
 
   const handleUndo = useCallback(() => {
@@ -378,9 +385,21 @@ const FontStudioApp: React.FC = () => {
   });
 
   const handleSelectBlock = (nextBlock: string) => {
-    setQuery('');
+    clearSearch();
     selectBlock(nextBlock);
-    history.pushState({ ...snapRef.current, blockId: nextBlock }, `Block: ${nextBlock}`);
+    history.pushState(
+      { ...snapRef.current, blockId: nextBlock, searchQuery: '' },
+      `Block: ${nextBlock}`,
+    );
+  };
+
+  const handleSearchQueryChange = (nextQuery: string) => {
+    searchGlyphs(nextQuery);
+    history.pushState(
+      { ...snapRef.current, searchQuery: nextQuery },
+      nextQuery.trim() ? `Search "${nextQuery}"` : 'Clear search',
+      'glyph-search',
+    );
   };
 
   const handleSelectGlyphCard = (g: GlyphSummary) => {
@@ -585,26 +604,25 @@ const FontStudioApp: React.FC = () => {
                 />
               </div>
 
-              <div className="fe-sidebar-search">
+              <div className="fe-sidebar-search" data-history-managed="true">
                 <InputGroup
                   small
                   leftIcon="search"
                   placeholder={locale === 'zh' ? '字符 / U+E001 / 名称…' : 'Char / U+E001 / name…'}
-                  value={query}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setQuery(v);
-                    searchGlyphs(v);
-                  }}
+                  value={history.state.searchQuery}
+                  onChange={(e) => handleSearchQueryChange(e.target.value)}
                   rightElement={
-                    query ? (
+                    history.state.searchQuery ? (
                       <Button
                         minimal
                         small
                         icon="cross"
                         onClick={() => {
-                          setQuery('');
                           clearSearch();
+                          history.pushState(
+                            { ...snapRef.current, searchQuery: '' },
+                            'Clear search',
+                          );
                         }}
                       />
                     ) : undefined

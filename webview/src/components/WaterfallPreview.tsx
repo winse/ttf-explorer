@@ -120,6 +120,7 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
       )}
 
       <textarea
+        data-history-managed="true"
         value={text}
         onChange={(e) => updateText(e.target.value, 'Edit sample text', 'waterfall-text')}
         rows={2}
