@@ -83,10 +83,11 @@
     "watch": "npm-run-all -p watch:*",
     "watch:esbuild": "node esbuild.config.js --watch",
     "watch:tsc": "tsc --noEmit --watch",
-    "package": "vsce package",
+    "package": "vsce package --no-dependencies",
     "pkg": "npm run clean && npm run compile:prod && npm run package",
-    "publish": "vsce publish",
-    "test:unit": "vitest run"
+    "publish": "vsce publish --no-dependencies",
+    "test:unit": "vitest run",
+    "pub": "npm run compile:prod && vsce publish --no-dependencies"
   },
   "dependencies": {
     "@blueprintjs/core": "^6.1.0",
