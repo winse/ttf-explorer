@@ -132,6 +132,7 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
       )}
 
       <textarea
+        data-waterfall-input="true"
         value={draftText}
         onChange={(e) => setDraftText(e.target.value)}
         onBlur={() => commitText(draftText, 'Edit sample text')}
@@ -146,7 +147,12 @@ export const WaterfallPreview: React.FC<WaterfallPreviewProps> = ({
           }
         }}
         rows={2}
-        style={{ width: '100%', padding: 8, fontSize: 13 }}
+        style={{
+          width: '100%',
+          padding: 8,
+          fontSize: 13,
+          fontFamily: `${fontFamilyCss}, var(--vscode-editor-font-family, sans-serif)`,
+        }}
       />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

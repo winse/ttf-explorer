@@ -12,11 +12,12 @@ import {
 } from '@blueprintjs/core';
 import {
   createVscodeRpcClient,
+  isEditableElement,
   readHostClipboard,
+  replaceEditableSelection,
   useEditCommands,
   useHistoryStack,
   writeHostClipboard,
-  type VscodeRpcClient,
 } from '@winse/data-viewer/shell';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatDefaultGlyphCopy, parseFontPasteIntent } from '../../src/core/fontClipboard';
@@ -62,6 +63,20 @@ function formatBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+type ContextMenuState =
+  | { kind: 'glyph'; x: number; y: number; glyph: GlyphSummary }
+  | {
+      kind: 'editable';
+      x: number;
+      y: number;
+      el: HTMLInputElement | HTMLTextAreaElement;
+      selStart: number;
+      selEnd: number;
+      hasSelection: boolean;
+      isWaterfall: boolean;
+    }
+  | { kind: 'canvas'; x: number; y: number; domSelection: string };
+
 const FontStudioApp: React.FC = () => {
   const {
     loading,
@@ -93,9 +108,9 @@ const FontStudioApp: React.FC = () => {
     (navigator.language || '').toLowerCase().startsWith('zh') ? 'zh' : 'en',
   );
   const [toast, setToast] = useState<string | null>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; glyph: GlyphSummary } | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rpcRef = useRef<VscodeRpcClient | null>(null);
+  const rpc = useMemo(() => createVscodeRpcClient({ defaultTimeoutMs: 10000 }), []);
 
   const history = useHistoryStack<FontStudioSnapshot>(DEFAULT_SNAPSHOT, 50, 400);
   const snapRef = useRef(history.state);
@@ -113,13 +128,11 @@ const FontStudioApp: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const rpc = createVscodeRpcClient({ defaultTimeoutMs: 10000 });
-    rpcRef.current = rpc;
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       rpc.dispose();
     };
-  }, []);
+  }, [rpc]);
 
   // Dismiss custom context menu on click outside, scroll, or Escape
   useEffect(() => {
@@ -273,7 +286,7 @@ const FontStudioApp: React.FC = () => {
 
   const handleCopy = useCallback(
     (text: string, label?: string) => {
-      void writeHostClipboard(text, rpcRef.current);
+      void writeHostClipboard(text, rpc);
       showToast(
         label
           ? locale === 'zh'
@@ -318,7 +331,7 @@ const FontStudioApp: React.FC = () => {
   );
 
   const triggerMenuPaste = useCallback(async () => {
-    const clipText = await readHostClipboard(rpcRef.current);
+    const clipText = await readHostClipboard(rpc);
     if (clipText) {
       handleCanvasPaste(clipText);
     } else {
@@ -386,7 +399,7 @@ const FontStudioApp: React.FC = () => {
     onPaste: handleCanvasPaste,
     onUndo: handleUndo,
     onRedo: handleRedo,
-    rpc: rpcRef.current,
+    rpc: rpc,
   });
 
   const handleSelectBlock = (nextBlock: string) => {
@@ -415,15 +428,93 @@ const FontStudioApp: React.FC = () => {
     );
   };
 
+  const clampMenuPos = (clientX: number, clientY: number, menuWidth: number, menuHeight: number) => ({
+    x: Math.min(clientX, Math.max(8, window.innerWidth - menuWidth - 8)),
+    y: Math.min(clientY, Math.max(8, window.innerHeight - menuHeight - 8)),
+  });
+
   const handleGlyphContextMenu = (e: React.MouseEvent, g: GlyphSummary) => {
     e.preventDefault();
     e.stopPropagation();
     handleSelectGlyphCard(g);
-    const menuWidth = 220;
-    const menuHeight = 290;
-    const x = Math.min(e.clientX, Math.max(8, window.innerWidth - menuWidth - 8));
-    const y = Math.min(e.clientY, Math.max(8, window.innerHeight - menuHeight - 8));
-    setContextMenu({ x, y, glyph: g });
+    const { x, y } = clampMenuPos(e.clientX, e.clientY, 224, 300);
+    setContextMenu({ kind: 'glyph', x, y, glyph: g });
+  };
+
+  const handleShellContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      isEditableElement(target) &&
+      (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
+    ) {
+      const selStart = target.selectionStart ?? target.value.length;
+      const selEnd = target.selectionEnd ?? target.value.length;
+      const isWaterfall = Boolean(target.dataset.waterfallInput);
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, 220, isWaterfall ? 200 : 165);
+      setContextMenu({
+        kind: 'editable',
+        x,
+        y,
+        el: target,
+        selStart,
+        selEnd,
+        hasSelection: selEnd > selStart,
+        isWaterfall,
+      });
+      return;
+    }
+    const domSelection = window.getSelection()?.toString() ?? '';
+    const { x, y } = clampMenuPos(e.clientX, e.clientY, 220, 140);
+    setContextMenu({ kind: 'canvas', x, y, domSelection });
+  };
+
+  const handleEditableMenuCut = (ctx: Extract<ContextMenuState, { kind: 'editable' }>) => {
+    const selected = ctx.el.value.slice(ctx.selStart, ctx.selEnd);
+    if (!selected) return;
+    void writeHostClipboard(selected, rpc);
+    ctx.el.focus();
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    replaceEditableSelection(ctx.el, '');
+    showToast(locale === 'zh' ? '已剪切' : 'Cut to clipboard');
+  };
+
+  const handleEditableMenuCopy = (ctx: Extract<ContextMenuState, { kind: 'editable' }>) => {
+    const selected = ctx.el.value.slice(ctx.selStart, ctx.selEnd);
+    if (!selected) return;
+    void writeHostClipboard(selected, rpc);
+    ctx.el.focus();
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    showToast(locale === 'zh' ? '已复制到剪贴板' : 'Copied to clipboard');
+  };
+
+  const handleEditableMenuPaste = async (ctx: Extract<ContextMenuState, { kind: 'editable' }>) => {
+    const clipText = await readHostClipboard(rpc);
+    ctx.el.focus();
+    if (!clipText) {
+      showToast(locale === 'zh' ? '剪贴板为空' : 'Clipboard is empty');
+      return;
+    }
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    replaceEditableSelection(ctx.el, clipText);
+    showToast(locale === 'zh' ? '已粘贴' : 'Pasted');
+  };
+
+  const handleEditableMenuSelectAll = (ctx: Extract<ContextMenuState, { kind: 'editable' }>) => {
+    ctx.el.focus();
+    ctx.el.select();
+  };
+
+  const handleEditableInsertGlyph = (ctx: Extract<ContextMenuState, { kind: 'editable' }>, g: GlyphSummary) => {
+    const cp = g.unicode[0];
+    if (cp === undefined) return;
+    const ch = String.fromCodePoint(cp);
+    ctx.el.focus();
+    ctx.el.setSelectionRange(ctx.selStart, ctx.selEnd);
+    replaceEditableSelection(ctx.el, ch);
+    const hex = `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+    showToast(locale === 'zh' ? `已插入字形 ${hex}` : `Inserted glyph ${hex}`);
   };
 
   const handleWaterfallTextChange = (nextText: string, label = 'Edit sample text', coalesceKey?: string) => {
@@ -477,7 +568,7 @@ const FontStudioApp: React.FC = () => {
   const descent = info.descent ?? -Math.round(upm * 0.2);
 
   return (
-    <div className="fe-shell">
+    <div className="fe-shell" onContextMenu={handleShellContextMenu}>
       {/* Full-width 38px Studio Top Bar (Undo/Redo + Panel toggles) */}
       <header className="fe-topbar">
         <div className="fe-topbar-left">
@@ -871,16 +962,113 @@ const FontStudioApp: React.FC = () => {
         )}
       </div>
 
-      {/* Custom Glyph Right-Click Context Menu */}
+      {/* Unified Custom Right-Click Context Menu (Glyph / Editable Input / Canvas) */}
       {contextMenu && (
         <div
           className="fe-context-menu"
           style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.preventDefault()}
         >
           <Menu>
-            {(() => {
+            {contextMenu.kind === 'editable' && (
+              <>
+                <MenuItem
+                  icon="cut"
+                  text={locale === 'zh' ? '剪切' : 'Cut'}
+                  label="Ctrl/Cmd+X"
+                  disabled={!contextMenu.hasSelection}
+                  onClick={() => {
+                    handleEditableMenuCut(contextMenu);
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="clipboard"
+                  text={locale === 'zh' ? '复制' : 'Copy'}
+                  label="Ctrl/Cmd+C"
+                  disabled={!contextMenu.hasSelection}
+                  onClick={() => {
+                    handleEditableMenuCopy(contextMenu);
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="duplicate"
+                  text={locale === 'zh' ? '粘贴' : 'Paste'}
+                  label="Ctrl/Cmd+V"
+                  onClick={() => {
+                    const ctx = contextMenu;
+                    setContextMenu(null);
+                    void handleEditableMenuPaste(ctx);
+                  }}
+                />
+                <MenuDivider />
+                <MenuItem
+                  icon="select"
+                  text={locale === 'zh' ? '全选' : 'Select All'}
+                  label="Ctrl/Cmd+A"
+                  onClick={() => {
+                    handleEditableMenuSelectAll(contextMenu);
+                    setContextMenu(null);
+                  }}
+                />
+                {contextMenu.isWaterfall && selectedGlyph && selectedGlyph.unicode[0] !== undefined && (
+                  <>
+                    <MenuDivider />
+                    <MenuItem
+                      icon="add-to-artifact"
+                      text={
+                        locale === 'zh'
+                          ? `插入当前字形 (U+${selectedGlyph.unicode[0].toString(16).toUpperCase().padStart(4, '0')})`
+                          : `Insert Selected Glyph (U+${selectedGlyph.unicode[0].toString(16).toUpperCase().padStart(4, '0')})`
+                      }
+                      onClick={() => {
+                        handleEditableInsertGlyph(contextMenu, selectedGlyph);
+                        setContextMenu(null);
+                      }}
+                    />
+                  </>
+                )}
+              </>
+            )}
+            {contextMenu.kind === 'canvas' && (
+              <>
+                {contextMenu.domSelection.trim().length > 0 && (
+                  <MenuItem
+                    icon="clipboard"
+                    text={locale === 'zh' ? '复制选中文本' : 'Copy Selection'}
+                    label="Ctrl/Cmd+C"
+                    onClick={() => {
+                      handleCopy(contextMenu.domSelection);
+                      setContextMenu(null);
+                    }}
+                  />
+                )}
+                {selectedGlyph && (
+                  <MenuItem
+                    icon="font"
+                    text={locale === 'zh' ? '复制当前字形' : 'Copy Selected Glyph'}
+                    label="Ctrl/Cmd+C"
+                    onClick={() => {
+                      handleCanvasCopy();
+                      setContextMenu(null);
+                    }}
+                  />
+                )}
+                <MenuItem
+                  icon="duplicate"
+                  text={locale === 'zh' ? '粘贴定位 / 预览' : 'Paste to Locate / Preview'}
+                  label="Ctrl/Cmd+V"
+                  onClick={() => {
+                    setContextMenu(null);
+                    void triggerMenuPaste();
+                  }}
+                />
+              </>
+            )}
+            {contextMenu.kind === 'glyph' && (() => {
               const g = contextMenu.glyph;
               const cp = g.unicode[0];
               const hex = cp !== undefined ? `U+${cp.toString(16).toUpperCase().padStart(4, '0')}` : null;
