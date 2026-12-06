@@ -452,7 +452,7 @@ const FontStudioApp: React.FC = () => {
       const selStart = target.selectionStart ?? target.value.length;
       const selEnd = target.selectionEnd ?? target.value.length;
       const isWaterfall = Boolean(target.dataset.waterfallInput);
-      const { x, y } = clampMenuPos(e.clientX, e.clientY, 220, isWaterfall ? 200 : 165);
+      const { x, y } = clampMenuPos(e.clientX, e.clientY, 220, isWaterfall ? 275 : 240);
       setContextMenu({
         kind: 'editable',
         x,
@@ -974,6 +974,27 @@ const FontStudioApp: React.FC = () => {
           <Menu>
             {contextMenu.kind === 'editable' && (
               <>
+                <MenuItem
+                  icon="undo"
+                  text={locale === 'zh' ? '撤销' : 'Undo'}
+                  label="Ctrl/Cmd+Z"
+                  onClick={() => {
+                    contextMenu.el.focus();
+                    document.execCommand?.('undo');
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuItem
+                  icon="redo"
+                  text={locale === 'zh' ? '重做' : 'Redo'}
+                  label="Ctrl/Cmd+Y"
+                  onClick={() => {
+                    contextMenu.el.focus();
+                    document.execCommand?.('redo');
+                    setContextMenu(null);
+                  }}
+                />
+                <MenuDivider />
                 <MenuItem
                   icon="cut"
                   text={locale === 'zh' ? '剪切' : 'Cut'}
